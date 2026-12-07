@@ -1,0 +1,32 @@
+{
+  "profile": {
+    "boards": {},
+    "schematics": {
+      "bb149aa20c53ff62": {
+        "uuid": "bb149aa20c53ff62",
+        "name": "Sch1",
+        "board": "",
+        "source": "",
+        "version": "1796615546503",
+        "updateTime": 1796615546503
+      }
+    },
+    "sheets": {
+      "ae038fff0b42ee51": {
+        "uuid": "ae038fff0b42ee51",
+        "title": "Sch1",
+        "schematic_uuid": "bb149aa20c53ff62",
+        "zIndex": null,
+        "source": "",
+        "version": "1796615546503",
+        "updateTime": 1796615546503
+      }
+    },
+    "pcbs": {},
+    "panels": {},
+    "blockSymbols": {},
+    "owner": {},
+    "simSchematics": {},
+    "simulations": {}
+  }
+}

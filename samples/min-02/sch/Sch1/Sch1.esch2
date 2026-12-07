@@ -1,0 +1,6 @@
+{"type":"DOCHEAD","ticket":5}||{"docType":"SCH_PAGE","client":"c36de548077fa405#api-source","uuid":"ae038fff0b42ee51","updateTime":1796615546503,"version":"1796615546503","editVersion":"4.1.126","user":{"uuid":"0819f05c4eef4c71ace90d822a990e87","nickname":"LCSC","username":"LCSC","avatar":""}}|
+{"type":"CANVAS","ticket":2,"id":"CANVAS"}||{"originX":0,"originY":0,"yAxisDirection":"up"}|
+{"type":"META","ticket":3,"id":"META"}||{"schematic":"bb149aa20c53ff62","title":"Sch1","source":"","zIndex":null}|
+{"type":"WIRE","ticket":5,"id":"b7e11033d6644dea"}||{"groupId":"","locked":false,"zIndex":1}|
+{"type":"LINE","ticket":5,"id":"618254440a492c3f"}||{"lineGroup":"b7e11033d6644dea","startX":0,"startY":0,"endX":100,"endY":0,"strokeColor":null,"strokeStyle":null,"fillColor":null,"strokeWidth":null,"fillStyle":null,"yAxisDirection":"up"}|
+{"type":"ATTR","ticket":5,"id":"83f5d7d05f9954ce"}||{"groupId":"","locked":false,"zIndex":2,"parentId":"b7e11033d6644dea","key":"NET","value":"VCC","keyVisible":false,"valueVisible":true,"x":50,"y":0,"rotation":null,"color":null,"fillColor":null,"fontFamily":null,"fontSize":null,"strikeout":null,"underline":null,"italic":null,"fontWeight":null,"align":null,"yAxisDirection":"up"}

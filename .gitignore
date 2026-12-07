@@ -7,4 +7,4 @@ out/
 .evidence/
 samples/**/exports/
 # 未脱敏的工程文件不进仓库
-samples/**/*.eprj3
+# samples/ 里的 .eprj3 清单要进仓库（它是工程索引，不是二进制）

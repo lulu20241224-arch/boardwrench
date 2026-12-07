@@ -11,7 +11,8 @@
   "scripts": {
     "test": "node --test \"tests/cases/**/*.test.mjs\"",
     "test:checks": "node --test tests/cases/TC0-checks-index.test.mjs",
-    "test:cases": "node --test tests/cases/TC1-eval-cases.test.mjs"
+    "test:cases": "node --test tests/cases/TC1-eval-cases.test.mjs",
+    "verify:samples": "node --test tests/cases/TC2-samples.test.mjs"
   },
   "files": [
     "extensions",
