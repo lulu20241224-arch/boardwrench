@@ -1,0 +1,23 @@
+{
+  "name": "boardwrench",
+  "version": "0.0.1",
+  "description": "读取嘉立创EDA工程，查出结构与一致性问题，给出带证据行号的问题清单和下一步动作",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test \"tests/cases/**/*.test.mjs\"",
+    "test:checks": "node --test tests/cases/TC0-checks-index.test.mjs",
+    "test:cases": "node --test tests/cases/TC1-eval-cases.test.mjs"
+  },
+  "files": [
+    "extensions",
+    "skills",
+    "prompts",
+    "src",
+    "docs"
+  ]
+}

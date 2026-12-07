@@ -1,0 +1,31 @@
+{
+  "id": "000",
+  "slug": "template",
+  "source_url": "https://example.com/thread/000",
+  "source_platform": "嘉立创社区",
+  "captured_at": "2026-12-05",
+  "symptom": "一句话描述现象，例如：上电后 3.3V 只有 1.2V，LDO 发热",
+  "board_scale": {
+    "components": 0,
+    "nets": 0,
+    "layers": 2
+  },
+  "has_project_files": true,
+  "answer_source": "楼主在 #12 楼回复：R7 漏贴",
+  "root_cause": "R7 漏贴",
+  "expected_findings": [
+    {
+      "check_id": "CH-11",
+      "designator": "R7",
+      "must_report": true,
+      "note": "允许该检查或该检查的等价推理，不强制必须由这条检查命中"
+    }
+  ],
+  "expected_clean": [
+    {
+      "check_id": "CH-01",
+      "note": "本案例中该检查不应报错，用于统计误报"
+    }
+  ],
+  "notes": "脱敏时改了什么、原帖里哪些信息缺失"
+}

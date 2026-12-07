@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+# 本地产物：导出的网表/BOM/DRC、会话输出、trace 原始采样
+out/
+.evidence/
+samples/**/exports/
+# 未脱敏的工程文件不进仓库
+samples/**/*.eprj3
