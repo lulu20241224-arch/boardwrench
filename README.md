@@ -57,6 +57,17 @@ npm test
 - `TC0-checks-index`：解析 `docs/checks.md` 的清单表，强制 12 行、ID 连续、字段非空、状态合法、标 `done` 的检查必须有对应测试文件
 - `TC1-eval-cases`：校验 `evals/cases/` 下每个案例的 `expect.json` 必填字段完整、来源 URL 可核对
 
+## 内部文档
+
+| 文件 | 作用 |
+|---|---|
+| [`docs/playbook.md`](docs/playbook.md) | 项目推进报告：决策日志、事实基线、周计划、风险登记册、48 小时下一步 |
+| [`docs/checks.md`](docs/checks.md) | 12 条检查的唯一来源 |
+| [`docs/verification.md`](docs/verification.md) | 技术验证记录 |
+| [`docs/ai-layer.md`](docs/ai-layer.md) | AI 干什么、禁止干什么、成本 |
+| [`docs/constraints.md`](docs/constraints.md) | 约束库 schema 与种子清单 |
+| [`docs/cli.md`](docs/cli.md) | 入口、退出码、HTML 报告、话术 |
+
 ## 数据来源
 
 全部走嘉立创EDA专业版客户端与本机工程文件，不联网推断。工程只读副本，不写原始工程。
