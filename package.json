@@ -1,6 +1,6 @@
 {
   "name": "boardwrench",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "读取嘉立创EDA工程，查出结构与一致性问题，给出带证据行号的问题清单和下一步动作",
   "license": "Apache-2.0",
   "type": "module",
@@ -12,13 +12,20 @@
     "test": "node --test \"tests/cases/**/*.test.mjs\"",
     "test:checks": "node --test tests/cases/TC0-checks-index.test.mjs",
     "test:cases": "node --test tests/cases/TC1-eval-cases.test.mjs",
-    "verify:samples": "node --test tests/cases/TC2-samples.test.mjs"
+    "verify:samples": "node --test tests/cases/TC2-samples.test.mjs",
+    "check": "node bin/boardwrench.mjs check",
+    "demo:v1": "node bin/boardwrench.mjs check samples/real-01/netlist/page_programmer-v1.net --out out/v1",
+    "demo:v2": "node bin/boardwrench.mjs check samples/real-01/netlist/page_programmer-v2.net --out out/v2"
   },
   "files": [
-    "extensions",
-    "skills",
-    "prompts",
+    "bin",
     "src",
-    "docs"
-  ]
+    "docs",
+    "extensions",
+    "prompts",
+    "skills"
+  ],
+  "bin": {
+    "boardwrench": "./bin/boardwrench.mjs"
+  }
 }

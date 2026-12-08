@@ -1,0 +1,108 @@
+// 单文件 HTML 报告：内联 CSS，无外链，双击就开，可直接截图。
+import { SEV_LABEL, relPath } from './markdown.mjs';
+
+const esc = (s) =>
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+const CSS = `
+:root{--fg:#1a1d21;--muted:#616a75;--line:#e3e6ea;--bg:#fff;--err:#c0392b;--errbg:#fdf1ef;--warn:#9a6b00;--warnbg:#fdf7e6;--ok:#1e7a46;--code:#f6f7f9}
+*{box-sizing:border-box}
+body{margin:0;background:#fafbfc;color:var(--fg);font:15px/1.65 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:40px 24px 64px;background:var(--bg);min-height:100vh}
+h1{font-size:24px;margin:0 0 6px}
+h2{font-size:17px;margin:36px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.meta{color:var(--muted);font-size:13px;margin:0 0 4px}
+.meta code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:12px}
+.chips{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0 8px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:5px 14px;font-size:13px;color:var(--muted)}
+.chip b{color:var(--fg)}
+.chip.err{border-color:#f0c4bd;background:var(--errbg);color:var(--err)}
+.chip.warn{border-color:#f0e0b4;background:var(--warnbg);color:var(--warn)}
+.chip.ok{border-color:#bfe3ce;color:var(--ok)}
+.card{border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;padding:16px 18px;margin:14px 0;background:#fff}
+.card.error{border-left-color:var(--err)}
+.card.warn{border-left-color:#d9a300}
+.card h3{margin:0 0 4px;font-size:15px}
+.card .tag{font-size:12px;color:var(--muted);font-weight:400;margin-left:8px}
+.card .why{margin:8px 0 10px;font-size:14px}
+.card .label{font-size:12px;color:var(--muted);margin:10px 0 4px;letter-spacing:.02em}
+pre{margin:0;background:var(--code);border-radius:6px;padding:10px 12px;overflow-x:auto;font:12.5px/1.7 ui-monospace,Consolas,monospace}
+.line{color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:500;font-size:12.5px}
+td.num{font-variant-numeric:tabular-nums}
+.pass{color:var(--ok)}
+footer{margin-top:44px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
+`;
+
+function findingsHtml(findings) {
+  if (findings.length === 0) {
+    return '<p class="pass">没有发现问题。</p>';
+  }
+  return findings
+    .map(
+      (f) => `
+  <div class="card ${esc(f.severity)}">
+    <h3>${esc(f.subject)}<span class="tag">${esc(f.checkId)} · ${esc(SEV_LABEL[f.severity] ?? f.severity)}</span></h3>
+    <div class="why">${esc(f.reason)}</div>
+    <div class="label">证据</div>
+    <pre>${f.evidence
+      .map((e) => `<span class="line">${esc(relPath(e.file))}:${e.line}</span>  ${esc(e.text)}`)
+      .join('\n')}</pre>
+    ${f.suggestion ? `<div class="label">建议</div><div>${esc(f.suggestion)}</div>` : ''}
+    ${f.possibleFalsePositive ? `<div class="label">可能的误报</div><div>${esc(f.possibleFalsePositive)}</div>` : ''}
+  </div>`,
+    )
+    .join('\n');
+}
+
+export function renderHtml(ctx) {
+  const { generatedAt, version, inputs, summary, results, findings } = ctx;
+  const errs = findings.filter((f) => f.severity === 'error').length;
+  const warns = findings.filter((f) => f.severity === 'warn').length;
+
+  const rows = results
+    .map(
+      (r) => `<tr><td>${esc(r.meta.id)}</td><td>${esc(r.meta.title)}</td><td class="num">${r.stats.evaluated}</td><td class="num">${r.stats.notEvaluated}</td><td class="${r.findings.length === 0 ? 'pass' : ''}">${r.findings.length === 0 ? '通过' : `${r.findings.length} 条`}</td></tr>`,
+    )
+    .join('\n');
+
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>板手 BoardWrench · 检查报告</title>
+<style>${CSS}</style></head>
+<body><div class="wrap">
+<h1>板手 BoardWrench 检查报告</h1>
+<p class="meta">生成于 ${esc(generatedAt)} · 工具版本 ${esc(version)}</p>
+<p class="meta">输入：${inputs.map((i) => `<code>${esc(relPath(i.file))}</code> ${i.components} 器件 / ${i.nets} 网络`).join('　')}</p>
+
+<div class="chips">
+  ${errs > 0 ? `<span class="chip err"><b>${errs}</b> 条必须修</span>` : '<span class="chip ok">没有必须修的问题</span>'}
+  ${warns > 0 ? `<span class="chip warn"><b>${warns}</b> 条需要确认</span>` : ''}
+  <span class="chip"><b>${summary.evaluated}</b> 项判定</span>
+  <span class="chip"><b>${summary.notEvaluated}</b> 项缺参数</span>
+</div>
+
+<h2>逐条问题</h2>
+${findingsHtml(findings)}
+
+<h2>检查明细</h2>
+<table>
+<thead><tr><th>检查</th><th>说明</th><th>判定</th><th>未判定</th><th>结论</th></tr></thead>
+<tbody>
+${rows}
+</tbody></table>
+
+<footer>
+本报告只覆盖已实现的 4 条检查（CH-00 网表自洽、CH-11 悬空与单引脚网络、CH-06 电源树断链、CH-07 耐压降额）。未列出的问题不代表不存在。<br>
+参数来自网表自带的立创器件属性；拿不到参数的项标为「未判定」，不做推测。
+</footer>
+</div></body></html>
+`;
+}

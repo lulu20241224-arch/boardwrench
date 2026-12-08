@@ -9,41 +9,61 @@
 输出：REPORT.md —— 每条问题带位号、网表行号或原理图坐标，附判据和误报说明
 ```
 
-**当前状态：W1 骨架。**仓库里现在有检查清单、验收标准、评测案例格式和两个可运行的测试。工具命令一个都还没实现。每完成一条检查，`docs/checks.md` 里的状态才会从 `todo` 改成 `done`。
+**当前状态：v0.1.0 可跑。** 已实现 4 条检查（CH-00 网表自洽、CH-11 悬空与单引脚网络、CH-06 电源树断链、CH-07 耐压降额），输入是导出的 Protel2 网表，输出 `REPORT.md` 与单文件 `REPORT.html`。其余 9 条在 [`docs/checks.md`](docs/checks.md) 里标 `todo`。
 
 本项目参加 `#嘉立创EDA CLI API AI硬件开发工具生态热身赛`，AI Agent 赛道，个人参赛，Apache-2.0。
 
 ## 屏 2 · 能查什么
 
-12 条，全部列在 [`docs/checks.md`](docs/checks.md)，带判据、误报防护和依赖数据。当前状态全部为 `todo`。
+13 条，全部列在 [`docs/checks.md`](docs/checks.md)，带判据、误报防护和依赖数据。**已实现 4 条**（下表标 ✅），其余标 `todo`。
 
 | ID | 检查 |
 |---|---|
+| CH-00 | 网表自洽（位号重复、引用不存在的位号、进 BOM 无型号） ✅ |
 | CH-01 | BOM 与原理图位号不一致 |
 | CH-02 | DNP 标记冲突（BOM / 原理图 / 实装三处） |
 | CH-03 | 位号属性不一致（value / mpn / footprint 两处不同） |
 | CH-04 | 封装焊盘数与符号引脚数不等 |
 | CH-05 | 固件 pinmap 与网表不一致 |
-| CH-06 | 电源树断链（有负载无源 / 有源无负载） |
-| CH-07 | 耐压降额不足 1.5× |
+| CH-06 | 电源树断链（有负载无源 / 有源无负载） ✅ |
+| CH-07 | 耐压降额不足 1.5× ✅ |
 | CH-08 | 地址与片选冲突（I2C 地址重复 / SPI 片选复用） |
 | CH-09 | 上拉/下拉缺失或越界（阻值不在区间内） |
 | CH-10 | 晶振负载电容与手册不符 |
-| CH-11 | 悬空网络与 DNP 残留 |
+| CH-11 | 悬空网络与单引脚连接 ✅ |
 | CH-12 | 坐标文件与 PCB 位号不一致 |
 
 **做减法原则：** 宁可 8 条不报错，也不上线 12 条半准。误报一次就没人用了，漏报一次用户只是觉得还嫩。拿不到手册参数的检查一律输出 `UNKNOWN`，不猜。
 
 ## 屏 3 · 怎么用
 
-```
-# 计划中的命令（W4 起可用，现在全部未实现）
-boardwrench export  <project.eprj3> --out out/          # 导出 netlist / bom / drc / pos
-boardwrench graph   <project.eprj3> --scope rails       # 看电源树
-boardwrench check   <project.eprj3> --json              # 跑检查，输出报告
+```bash
+# 从嘉立创EDA专业版导出网表（Protel2 格式），然后
+node bin/boardwrench.mjs check <网表文件...> [--out <目录>] [--json]
 ```
 
-计划中的退出码约定（供 CI 使用）：`0` 全部通过 / `1` 发现问题 / `2` 无法判定（数据缺失）。
+导出网表的办法（CLI，一次取一页）：
+
+```js
+const pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();
+for (const pg of pages) {
+  await eda.dmt_EditorControl.openDocument(pg.uuid);        // 必须先激活图页
+  await eda.sch_Document.waitForAllDocsConsistent();        // 等画布落稳，否则导到旧网表
+  const f = await eda.sch_ManufactureData.getNetlistFile(pg.name, 'Protel2');
+  await eda.sys_FileSystem.saveFile(await f.text(), `${pg.name}.net`);
+}
+```
+
+退出码：`0` 通过 / `1` 发现问题 / `2` 数据不足 / `3` 环境错误。
+
+### 演示：同一块板的两个版本
+
+```bash
+npm run demo:v1   # CN2 排针一个引脚都没连，报 1 条 error + 2 条 warn
+npm run demo:v2   # 修好后 0 条
+```
+
+`v1` 的 7 脚排针 CN2 完全悬空、TXD/RXD 各只连一端——这是真实工程里真实存在的缺陷，`v2` 把它连上了。报告在 `out/v1/REPORT.html` 与 `out/v2/REPORT.html`。
 
 ## 现在能跑的东西
 
@@ -52,10 +72,16 @@ cd boardwrench
 npm test
 ```
 
-`npm test` 跑两个测试，都不需要装 EDA 客户端，也不需要联网：
+`npm test` 跑 52 项测试，不需要装 EDA 客户端、不需要联网、不需要 API Key：
 
-- `TC0-checks-index`：解析 `docs/checks.md` 的清单表，强制 12 行、ID 连续、字段非空、状态合法、标 `done` 的检查必须有对应测试文件
-- `TC1-eval-cases`：校验 `evals/cases/` 下每个案例的 `expect.json` 必填字段完整、来源 URL 可核对
+| 测试 | 作用 |
+|---|---|
+| `TC0-checks-index` | 强制 `docs/checks.md` 的清单表：13 行、ID 连续、字段非空、标 `done` 的检查必须有测试文件、README 摘要必须与清单一致 |
+| `TC1-eval-cases` | 校验 `evals/cases/` 每个案例的 `expect.json` 完整、来源 URL 可核对 |
+| `TC2-samples` | 用官方 `format validate` 校验 `samples/min-01`、`min-02` |
+| `TC3-netlist-fixture` | 锁住真实工程网表的解析行为（器件/网络数、位号可非规则、网表带立创参数） |
+| `TC4-cli` | 退出码、报告文件、空输入、`--json` |
+| `CH-00/06/07/11-*` | 每条检查的正例与反例 |
 
 ## 内部文档
 

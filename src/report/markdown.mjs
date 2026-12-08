@@ -1,0 +1,92 @@
+// Markdown 报告。给终端用户与 diff 看，HTML 版给演示和截图用。
+
+const SEV_LABEL = { error: '必须修', warn: '需要确认', info: '提示' };
+
+function relPath(p) {
+  return String(p).replace(/\\/g, '/').split('/samples/').pop() ?? String(p);
+}
+
+export function renderMarkdown(ctx) {
+  const { generatedAt, version, inputs, summary, results, findings } = ctx;
+  const out = [];
+
+  out.push('# 板手 BoardWrench 检查报告');
+  out.push('');
+  out.push(`- 生成时间：${generatedAt}`);
+  out.push(`- 工具版本：${version}`);
+  out.push(`- 输入：${inputs.map((i) => `\`${relPath(i.file)}\`（${i.components} 器件 / ${i.nets} 网络）`).join('、')}`);
+  out.push('');
+
+  out.push('## 结论');
+  out.push('');
+  if (findings.length === 0) {
+    out.push(`没有发现问题。共 ${summary.evaluated} 项判定通过，${summary.notEvaluated} 项因缺参数未判定。`);
+  } else {
+    const errs = findings.filter((f) => f.severity === 'error').length;
+    const warns = findings.filter((f) => f.severity === 'warn').length;
+    out.push(`发现 **${findings.length} 条**：必须修 ${errs} 条，需要确认 ${warns} 条。`);
+    out.push('');
+    out.push('| 严重度 | 检查 | 对象 |');
+    out.push('|---|---|---|');
+    for (const f of findings) {
+      out.push(`| ${SEV_LABEL[f.severity] ?? f.severity} | ${f.checkId} | ${f.subject} |`);
+    }
+  }
+  out.push('');
+
+  if (findings.length > 0) {
+    out.push('## 逐条问题');
+    out.push('');
+    for (const f of findings) {
+      out.push(`### [${SEV_LABEL[f.severity] ?? f.severity}] ${f.checkId} · ${f.subject}`);
+      out.push('');
+      out.push(`**判据** ${f.reason}`);
+      out.push('');
+      out.push('**证据**');
+      out.push('');
+      out.push('```');
+      for (const e of f.evidence) out.push(`${relPath(e.file)}:${e.line}  ${e.text}`);
+      out.push('```');
+      out.push('');
+      if (f.suggestion) {
+        out.push(`**建议** ${f.suggestion}`);
+        out.push('');
+      }
+      if (f.possibleFalsePositive) {
+        out.push(`**可能的误报** ${f.possibleFalsePositive}`);
+        out.push('');
+      }
+    }
+  }
+
+  out.push('## 检查明细');
+  out.push('');
+  out.push('| 检查 | 说明 | 判定数 | 未判定 | 结论 |');
+  out.push('|---|---|---|---|---|');
+  for (const r of results) {
+    const n = r.findings.length;
+    out.push(
+      `| ${r.meta.id} | ${r.meta.title} | ${r.stats.evaluated} | ${r.stats.notEvaluated} | ${n === 0 ? '通过' : `${n} 条`} |`,
+    );
+  }
+  out.push('');
+
+  const notEval = results.filter((r) => r.stats.notEvaluated > 0);
+  if (notEval.length > 0) {
+    out.push('## 未判定');
+    out.push('');
+    for (const r of notEval) {
+      out.push(`- ${r.meta.id} ${r.meta.title}：${r.stats.notEvaluated} 项缺少参数，无法判定。`);
+    }
+    out.push('');
+    out.push('缺的是器件手册参数（耐压、Vceo 等）。补齐方式见 `docs/constraints.md`。');
+    out.push('');
+  }
+
+  out.push('---');
+  out.push('');
+  out.push('本报告只覆盖已实现的检查。未列出的问题不代表不存在。');
+  return `${out.join('\n')}\n`;
+}
+
+export { SEV_LABEL, relPath };

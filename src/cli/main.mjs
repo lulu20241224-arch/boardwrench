@@ -1,0 +1,184 @@
+// 命令行入口。
+// 退出码：0 通过 / 1 发现问题 / 2 数据不足无法判定 / 3 环境错误
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { parseProtel2 } from '../format/netlist.mjs';
+import { buildGraph } from '../graph/build.mjs';
+import { runAll } from '../checks/index.mjs';
+import { renderMarkdown } from '../report/markdown.mjs';
+import { renderHtml } from '../report/html.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const VERSION = (() => {
+  try {
+    return JSON.parse(readFileSync(join(HERE, '..', '..', 'package.json'), 'utf8')).version;
+  } catch {
+    return '0.0.0';
+  }
+})();
+
+const HELP = `板手 BoardWrench v${VERSION}
+
+用法
+  boardwrench check <网表文件...> [--out <目录>] [--json]
+  boardwrench --help
+  boardwrench --version
+
+说明
+  check 读取 Protel2 网表（嘉立创EDA 导出），跑 4 条检查，输出 REPORT.md 与 REPORT.html。
+
+选项
+  --out <目录>   报告输出目录，默认 ./out
+  --json         把结果打印成 JSON（不写文件）
+  --help         显示本帮助
+  --version      显示版本
+
+退出码
+  0  通过
+  1  发现问题
+  2  数据不足，无法判定
+  3  环境错误
+`;
+
+/**
+ * @param {string[]} argv
+ * @returns {{cmd:string|null, files:string[], out:string, json:boolean, help:boolean, version:boolean}}
+ */
+export function parseArgs(argv) {
+  const opts = { cmd: null, files: [], out: 'out', json: false, help: false, version: false };
+  const rest = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a === '--help' || a === '-h') opts.help = true;
+    else if (a === '--version' || a === '-v') opts.version = true;
+    else if (a === '--json') opts.json = true;
+    else if (a === '--out') {
+      opts.out = argv[i + 1] ?? 'out';
+      i += 1;
+    } else rest.push(a);
+  }
+  if (rest.length > 0) {
+    opts.cmd = rest[0];
+    opts.files = rest.slice(1);
+  }
+  return opts;
+}
+
+/**
+ * @param {string[]} files
+ */
+export function analyze(files) {
+  const pages = [];
+  const findings = [];
+  let evaluated = 0;
+  let notEvaluated = 0;
+
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8');
+    const parsed = parseProtel2(text);
+    const graph = buildGraph(parsed, file);
+    const run = runAll(graph);
+    pages.push({ file, components: graph.components.length, nets: graph.nets.length, results: run.results });
+    findings.push(...run.findings);
+    for (const r of run.results) {
+      evaluated += r.stats.evaluated;
+      notEvaluated += r.stats.notEvaluated;
+    }
+  }
+
+  const order = { error: 0, warn: 1, info: 2 };
+  findings.sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3));
+
+  return {
+    pages,
+    inputs: pages.map(({ file, components, nets }) => ({ file, components, nets })),
+    results: pages.flatMap((p) => p.results),
+    findings,
+    summary: { evaluated, notEvaluated },
+  };
+}
+
+function consoleSummary(ctx) {
+  const { pages, findings, summary } = ctx;
+  const comps = pages.reduce((n, i) => n + i.components, 0);
+  const nets = pages.reduce((n, i) => n + i.nets, 0);
+  const lines = [];
+  lines.push(`板手 BoardWrench v${VERSION}`);
+  lines.push(`已解析 ${pages.length} 页 · ${comps} 个器件实例 · ${nets} 个网络`);
+  const multi = pages.length > 1;
+  for (const p of pages) {
+    if (multi) lines.push(`  ${basename(p.file)}（${p.components} 器件 / ${p.nets} 网络）`);
+    for (const r of p.results) {
+      const n = r.findings.length;
+      const tail = r.stats.notEvaluated > 0 ? ` · 未判定 ${r.stats.notEvaluated} 项` : '';
+      lines.push(`    ${r.meta.id} ${r.meta.title.padEnd(10, '　')} ${n === 0 ? '通过' : `${n} 条问题`} · 判定 ${r.stats.evaluated} 项${tail}`);
+    }
+  }
+  if (findings.length === 0) {
+    lines.push(`结论：0 条问题，${summary.evaluated} 项判定通过，${summary.notEvaluated} 项因缺参数未判定`);
+  } else {
+    const errs = findings.filter((f) => f.severity === 'error').length;
+    const warns = findings.filter((f) => f.severity === 'warn').length;
+    lines.push(`结论：${findings.length} 条问题（必须修 ${errs} · 需确认 ${warns}）`);
+    for (const f of findings) {
+      const first = f.evidence[0];
+      lines.push(`  · [${f.severity}] ${f.checkId} ${f.subject}（${basename(first.file)}:${first.line}）`);
+    }
+  }
+  return lines.join('\n');
+}
+
+export function exitCodeFor(ctx) {
+  if (ctx.findings.length > 0) return 1;
+  if (ctx.summary.evaluated === 0) return 2;
+  return 0;
+}
+
+export async function main(argv = process.argv.slice(2)) {
+  const opts = parseArgs(argv);
+
+  if (opts.help) {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  if (opts.version) {
+    process.stdout.write(`${VERSION}\n`);
+    return 0;
+  }
+  if (opts.cmd !== 'check') {
+    process.stderr.write(opts.cmd ? `未知命令：${opts.cmd}\n\n${HELP}` : HELP);
+    return 3;
+  }
+  if (opts.files.length === 0) {
+    process.stderr.write(`缺少网表文件。\n\n${HELP}`);
+    return 3;
+  }
+  for (const f of opts.files) {
+    if (!existsSync(f)) {
+      process.stderr.write(`找不到文件：${f}\n`);
+      return 3;
+    }
+  }
+
+  const ctx = analyze(opts.files);
+  const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+  if (opts.json) {
+    process.stdout.write(`${JSON.stringify({ version: VERSION, generatedAt, ...ctx }, null, 2)}\n`);
+    return exitCodeFor(ctx);
+  }
+
+  process.stdout.write(`${consoleSummary(ctx)}\n`);
+
+  const outDir = resolve(opts.out);
+  mkdirSync(outDir, { recursive: true });
+  const md = renderMarkdown({ generatedAt, version: VERSION, ...ctx });
+  const html = renderHtml({ generatedAt, version: VERSION, ...ctx });
+  writeFileSync(join(outDir, 'REPORT.md'), md, 'utf8');
+  writeFileSync(join(outDir, 'REPORT.html'), html, 'utf8');
+  process.stdout.write(`→ ${join(outDir, 'REPORT.html')}\n`);
+
+  return exitCodeFor(ctx);
+}

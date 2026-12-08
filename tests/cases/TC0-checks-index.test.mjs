@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
 const checksMd = readFileSync(join(root, 'docs', 'checks.md'), 'utf8');
 
-const EXPECTED_COUNT = 12;
+const EXPECTED_COUNT = 13;
 const ALLOWED_STATUS = new Set(['todo', 'wip', 'done']);
 const COLUMNS = ['ID', '名称', '判据', '误报防护', '需要的数据', '状态'];
 
@@ -29,7 +29,7 @@ function parseRows(text) {
 
 const rows = parseRows(checksMd);
 
-test('清单表有 12 行', () => {
+test('清单表有 13 行', () => {
   assert.equal(rows.length, EXPECTED_COUNT, `期望 ${EXPECTED_COUNT} 行，实际 ${rows.length} 行`);
 });
 
@@ -45,7 +45,7 @@ test('ID 从 CH-01 连续编号且不重复', () => {
   assert.deepEqual(new Set(ids).size, ids.length, `ID 有重复：${ids.join(',')}`);
   const expected = Array.from(
     { length: EXPECTED_COUNT },
-    (_, i) => `CH-${String(i + 1).padStart(2, '0')}`,
+    (_, i) => `CH-${String(i).padStart(2, '0')}`,
   );
   assert.deepEqual(ids, expected);
 });
