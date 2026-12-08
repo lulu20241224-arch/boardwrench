@@ -1,0 +1,5 @@
+name: 涂鸦zigbee温湿度
+url: https://oshwhub.com/Gbn2333/tu-yazigbee-wen-shi-du
+uuid: 30381745ec1140f8a95684763b560988
+license: GPL 3.0
+components: 14

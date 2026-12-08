@@ -1,0 +1,275 @@
+[
+ [
+  "Value",
+  "Quantity",
+  "Package",
+  "Components",
+  "CustomPara"
+ ],
+ [
+  "100nF",
+  6,
+  "C0603",
+  "C1,C2,C3,C4,C7,C8",
+  {
+   "BOM_Supplier Part": "C94073",
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer Part": "",
+   "puuid": "f8151fdc728a41ebbc304e11d39e5437",
+   "uuid": "24eeb2ceca08480b92b847b6a310acda"
+  }
+ ],
+ [
+  "100nF",
+  1,
+  "C0603",
+  "C5",
+  {
+   "BOM_Supplier Part": "C94073",
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer Part": "0603F104M500",
+   "BOM_Manufacturer": "WTC",
+   "puuid": "f8151fdc728a41ebbc304e11d39e5437",
+   "uuid": "24eeb2ceca08480b92b847b6a310acda"
+  }
+ ],
+ [
+  "10uF",
+  2,
+  "C0603",
+  "C6,C9",
+  {
+   "BOM_Supplier Part": "",
+   "BOM_Supplier": "",
+   "BOM_Manufacturer Part": "",
+   "puuid": "f8151fdc728a41ebbc304e11d39e5437",
+   "uuid": "24eeb2ceca08480b92b847b6a310acda"
+  }
+ ],
+ [
+  "100nF",
+  1,
+  "C0603",
+  "C10",
+  {
+   "BOM_Supplier Part": "C5673",
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer Part": "CL10A105KA8NNNC",
+   "BOM_Manufacturer": "SAMSUNG",
+   "puuid": "f8151fdc728a41ebbc304e11d39e5437",
+   "uuid": "24eeb2ceca08480b92b847b6a310acda"
+  }
+ ],
+ [
+  "20pF",
+  2,
+  "C0603",
+  "C11,C12",
+  {
+   "BOM_Supplier Part": "C123543",
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer Part": "0603N200J500",
+   "BOM_Manufacturer": "Walsin Tech Corp",
+   "puuid": "f8151fdc728a41ebbc304e11d39e5437",
+   "uuid": "24eeb2ceca08480b92b847b6a310acda"
+  }
+ ],
+ [
+  "HDR-M-2.54_1x20",
+  4,
+  "HDR-M-2.54_1X20",
+  "J1,J2,J5,J6",
+  {
+   "BOM_Supplier Part": "C50981",
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer": "",
+   "BOM_Manufacturer Part": "",
+   "puuid": "fa8b3531a8854d41bcf2c462cb2bfc07",
+   "uuid": "d851786b5c664ff789b13c0741460439"
+  }
+ ],
+ [
+  "HDR-M-2.54_1x4",
+  2,
+  "HDR-M-2.54_1X4",
+  "J3,J7",
+  {
+   "BOM_Supplier Part": "C124378",
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer": "",
+   "BOM_Manufacturer Part": "",
+   "puuid": "282f7786cb6144d097ae00194c3e3fb3",
+   "uuid": "f5b1d9403e49471cab43bc5a1bec336f"
+  }
+ ],
+ [
+  "GPHA101-0802A001A1BA",
+  2,
+  "HDR-TH_8P-P2.54-V-M",
+  "J4,J8",
+  {
+   "BOM_Manufacturer Part": "GPHA101-0802A001A1BA",
+   "puuid": "7142253ac24c42e1954a7f7d1d66b136",
+   "uuid": "813497b989de44e2b67b7b7a6c0d9fe6",
+   "BOM_Supplier Part": "C7434484",
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer": "GREENCONN(格康)"
+  }
+ ],
+ [
+  "KEY",
+  2,
+  "SW-SMD_4P-L5.1-W5.1-P3.70-LS6.4",
+  "KEY1,KEY2",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer": "HRO",
+   "BOM_Manufacturer Part": "K2-6639DP-B4SW-04",
+   "BOM_Supplier Part": "C83205",
+   "puuid": "2a88cf480e9c481ca5125a6ce626e871",
+   "uuid": "1778e6a6123d4eca922c4672f5fa6576"
+  }
+ ],
+ [
+  "LED-0603_R",
+  9,
+  "LED0805-R-RD",
+  "LED1,LED2,LED3,LED4,LED5,LED6,LED7,LED8,LED9",
+  {
+   "BOM_Manufacturer": "EVERLIGHT(台湾亿光)",
+   "BOM_Manufacturer Part": "19-217/R6C-AL1M2VY/3T",
+   "BOM_Supplier Part": "C72044",
+   "BOM_Supplier": "LCSC",
+   "puuid": "82605a93a0be4c79a27d82f67f2aca29",
+   "uuid": "5cbe824183374fac8e4c1ae848199ce3"
+  }
+ ],
+ [
+  "20R",
+  2,
+  "R0603",
+  "R1,R2",
+  {
+   "BOM_Supplier Part": "",
+   "BOM_Supplier": "",
+   "BOM_Manufacturer Part": "",
+   "puuid": "398691f1f785460098bbe5ee6590333c",
+   "uuid": "bb009484ef804a24ac5d18c54b249586"
+  }
+ ],
+ [
+  "10K",
+  1,
+  "R0603",
+  "R3",
+  {
+   "BOM_Supplier Part": "C160601",
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer Part": "RT0603FRD0710KL",
+   "BOM_Manufacturer": "YAGEO",
+   "puuid": "398691f1f785460098bbe5ee6590333c",
+   "uuid": "bb009484ef804a24ac5d18c54b249586"
+  }
+ ],
+ [
+  "4K7",
+  3,
+  "R0603",
+  "R4,R5,R6",
+  {
+   "BOM_Supplier Part": "C3390491",
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer Part": "",
+   "puuid": "398691f1f785460098bbe5ee6590333c",
+   "uuid": "bb009484ef804a24ac5d18c54b249586"
+  }
+ ],
+ [
+  "1K",
+  9,
+  "R0603",
+  "R7,R8,R9,R10,R11,R12,R13,R14,R16",
+  {
+   "BOM_Supplier Part": "C25245",
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer Part": "0603WAJ0511T5E",
+   "BOM_Manufacturer": "UniOhm",
+   "puuid": "398691f1f785460098bbe5ee6590333c",
+   "uuid": "bb009484ef804a24ac5d18c54b249586"
+  }
+ ],
+ [
+  "1M",
+  1,
+  "R0603",
+  "R15",
+  {
+   "BOM_Supplier Part": "C103201",
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer Part": "RTT031004FTP",
+   "BOM_Manufacturer": "RALEC",
+   "puuid": "398691f1f785460098bbe5ee6590333c",
+   "uuid": "bb009484ef804a24ac5d18c54b249586"
+  }
+ ],
+ [
+  "STM32F103CXT6",
+  1,
+  "LQFP-48_L7.0-W7.0-P0.50-LS9.0-BL",
+  "U1",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Supplier Part": "C482563",
+   "BOM_Manufacturer": "HK",
+   "BOM_Manufacturer Part": "HK32F103C8T6",
+   "BOM_JLCPCB Part Class": "Extended Part",
+   "puuid": "4a13c433861640209b7106f419770da9",
+   "uuid": "d6c2b0359b464420aa6c17fea6f11867"
+  }
+ ],
+ [
+  "PST6206",
+  1,
+  "SOT-23-3_L2.9-W1.6-P1.90-LS2.8-BR",
+  "U2",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Supplier Part": "C516077",
+   "BOM_Manufacturer": "phaetonsemi",
+   "BOM_Manufacturer Part": "PST6206-33-SOT23",
+   "BOM_JLCPCB SMD": "Yes",
+   "puuid": "8685f30498eb4672a60390cb8e921e7a",
+   "uuid": "bf28bdda4b5c4cf5afb088c164f67690"
+  }
+ ],
+ [
+  "MICRO-11-G5P3-A1T2",
+  1,
+  "MICRO-USB-SMD_MICRO-12-G2P3-A1T2",
+  "USB1",
+  {
+   "BOM_Manufacturer Part": "MICRO-11-G5P3-A1T2",
+   "puuid": "9346afeece5140c1836812efbdd14745",
+   "uuid": "7c4d798ff1f546b59e98995a61d98cb4",
+   "BOM_Supplier Part": "C2874592",
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer": "Yuandi(台湾元迪)",
+   "BOM_JLCPCB Part Class": "Extended Part"
+  }
+ ],
+ [
+  "8MHZ",
+  1,
+  "HC-49US_L11.0-W4.6-P4.88",
+  "X3",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Supplier Part": "C390747",
+   "BOM_Manufacturer": "JGHC",
+   "BOM_Manufacturer Part": "49SAC08000182060",
+   "BOM_JLCPCB Part Class": "Extended Part",
+   "puuid": "11ecf094a4db4c18b3c1811c94437918",
+   "uuid": "1790669268064d6f936e55d718f2cbfb"
+  }
+ ]
+]

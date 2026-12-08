@@ -1,0 +1,144 @@
+[
+ [
+  "Value",
+  "Quantity",
+  "Package",
+  "Components",
+  "CustomPara"
+ ],
+ [
+  "10uF",
+  2,
+  "C0603",
+  "C1,C5",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer": "MuRata",
+   "BOM_Manufacturer Part": "GRM21BR61E106KA73L",
+   "BOM_Supplier Part": "C84416",
+   "BOM_JLCPCB Part Class": "Extended Part",
+   "puuid": "f8151fdc728a41ebbc304e11d39e5437",
+   "uuid": "793376fda71148a09f7d671e24e42eb6"
+  }
+ ],
+ [
+  "100nF",
+  2,
+  "C0603",
+  "C2,C6",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer": "MuRata",
+   "BOM_Manufacturer Part": "GCM21BR72A104KA37L",
+   "BOM_Supplier Part": "C85866",
+   "BOM_JLCPCB Part Class": "Extended Part",
+   "puuid": "f8151fdc728a41ebbc304e11d39e5437",
+   "uuid": "8c330ff0a2b256524fa903c0808d2857"
+  }
+ ],
+ [
+  "22pF",
+  2,
+  "C0603",
+  "C3,C4",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Supplier Part": "C162300",
+   "BOM_Manufacturer": "Murata Electronics",
+   "BOM_Manufacturer Part": "GRM21A5C2D220JW01D",
+   "BOM_JLCPCB Part Class": "Extended Part",
+   "puuid": "f8151fdc728a41ebbc304e11d39e5437",
+   "uuid": "85aa85bf6cb343ff988aa32f90441eb7"
+  }
+ ],
+ [
+  "FC-2012HRK-620D",
+  3,
+  "LED0805-RD_RED",
+  "LED1,LED2,LED3",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer": "NATIONSTAR",
+   "BOM_Manufacturer Part": "FC-2012HRK-620D",
+   "BOM_Supplier Part": "C84256",
+   "BOM_JLCPCB Part Class": "Basic Part",
+   "puuid": "bfb6a2773f06414c87aa48a7f877b54b",
+   "uuid": "45aa9db41fe55f139f756074a7ef37a0"
+  }
+ ],
+ [
+  "4.7K",
+  3,
+  "R0603_NEW",
+  "R1,R2,R3",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer": "UniOhm",
+   "BOM_Manufacturer Part": "0805W8F4701T5E",
+   "BOM_Supplier Part": "C17673",
+   "BOM_JLCPCB Part Class": "Basic Part",
+   "puuid": "156643598b734e60866538651ba9a456",
+   "uuid": "a5aacd49a37b1c69a99213318b5e7633"
+  }
+ ],
+ [
+  "CH340G",
+  1,
+  "SOIC-16_L9.9-W3.9-P1.27-LS6.0-BL",
+  "U1",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer": "WCH",
+   "BOM_Manufacturer Part": "CH340G",
+   "BOM_Supplier Part": "C14267",
+   "BOM_JLCPCB Part Class": "Extended Part",
+   "puuid": "5cafa9ae5a9e4b2ab529c9f08b47eb94",
+   "uuid": "6120522a8db139790c57da44f34e914a"
+  }
+ ],
+ [
+  "AMS1117-3.3_C880752",
+  1,
+  "SOT-223-3_L6.7-W3.7-P2.30-LS7.0-BR",
+  "U2",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Supplier Part": "C917183",
+   "BOM_Manufacturer": "Slkor(SLKORMICRO Elec.)",
+   "BOM_Manufacturer Part": "AMS1117-3.3",
+   "BOM_JLCPCB Part Class": "Extended Part",
+   "puuid": "7be7a7ff8a71460fbef36967557ecd96",
+   "uuid": "cf6ca49e32cf44e690220420eade8b88"
+  }
+ ],
+ [
+  "U-F-M5DD-Y-1",
+  1,
+  "MICRO-USB-SMD_U254-051T-4BH83-F1S",
+  "USB1",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Manufacturer": "HRO",
+   "BOM_Manufacturer Part": "U-F-M5DD-Y-1",
+   "BOM_Supplier Part": "C397452",
+   "BOM_JLCPCB Part Class": "Extended Part",
+   "puuid": "96bd5b662faa49d28e9c1c4335ae28c5",
+   "uuid": "e8e560e385494a7f8f24400aafeca255"
+  }
+ ],
+ [
+  "12MHz",
+  1,
+  "HC-49S_L11.4-W4.8",
+  "X1",
+  {
+   "BOM_Supplier": "LCSC",
+   "BOM_Supplier Part": "C240992",
+   "BOM_Manufacturer": "Suzhou Liming Elec",
+   "BOM_Manufacturer Part": "49MD-12.00-20-10-10/A",
+   "BOM_JLCPCB Part Class": "Extended Part",
+   "puuid": "6bbb24bc2824424ca234524222d49524",
+   "uuid": "100e7691f537432d85163ba729baf5fb"
+  }
+ ]
+]

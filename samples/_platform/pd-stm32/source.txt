@@ -1,0 +1,5 @@
+name: STM32最小系统开发板-V1.0
+url: https://oshwhub.com/luobing0462/STM32zui-xiao-ji-tong-kai-fa-ban
+uuid: ddff312151484b4bbc59ad48cd33f254
+license: Public Domain
+components: 19

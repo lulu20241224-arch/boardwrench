@@ -1,0 +1,5 @@
+name: CH340G USB转串口 （搭配BluePill使用）
+url: https://oshwhub.com/Moqq/ch340g-usb-zhuan-chuan-kou
+uuid: 8208789bf2514276810170fa55acb618
+license: GPL 3.0
+components: 9
