@@ -68,10 +68,12 @@ test('官方校验器对每个记录流文件都返回 ok', (t) => {
   }
 });
 
-test('每个 sample 目录有 .eprj3 清单', () => {
+test('每个 eprj3 工程目录有同名 .eprj3 清单', () => {
+  // 只检查真正的工程目录：内含 .esch2/.epcb2/.epan2/.ecfg/.esym/.efoo 记录流。
+  // real-01 是网表 fixture，不是工程目录，跳过。
   const dirs = readdirSync(samplesDir).filter((name) => {
     const full = join(samplesDir, name);
-    return statSync(full).isDirectory();
+    return statSync(full).isDirectory() && walk(full).length > 0;
   });
   assert.ok(dirs.length > 0, 'samples/ 下没有工程目录');
   for (const name of dirs) {
