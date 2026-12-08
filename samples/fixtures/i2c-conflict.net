@@ -1,0 +1,133 @@
+PROTEL NETLIST 2.0
+[
+DESIGNATOR
+U1
+FOOTPRINT
+LQFP-48
+PARTTYPE
+STM32F103C8T6
+Add into BOM
+yes
+Convert to PCB
+yes
+*
+]
+[
+DESIGNATOR
+U2
+FOOTPRINT
+SOT-23-3
+PARTTYPE
+AMS1117-3.3V
+Add into BOM
+yes
+Convert to PCB
+yes
+Maximum Input Voltage
+18V
+Output Voltage
+3.3V
+*
+]
+[
+DESIGNATOR
+J1
+FOOTPRINT
+USB-C
+PARTTYPE
+MC-307
+Add into BOM
+yes
+Convert to PCB
+yes
+*
+]
+[
+DESIGNATOR
+U6
+FOOTPRINT
+LGA-12
+PARTTYPE
+VL53L0X
+Add into BOM
+yes
+Convert to PCB
+yes
+*
+]
+[
+DESIGNATOR
+U7
+FOOTPRINT
+LGA-12
+PARTTYPE
+VL53L0X
+Add into BOM
+yes
+Convert to PCB
+yes
+*
+]
+[
+DESIGNATOR
+R1
+FOOTPRINT
+R0603
+PARTTYPE
+Res_0603
+Add into BOM
+yes
+Convert to PCB
+yes
+Value
+4.7K
+*
+]
+[
+DESIGNATOR
+R2
+FOOTPRINT
+R0603
+PARTTYPE
+Res_0603
+Add into BOM
+yes
+Convert to PCB
+yes
+Value
+4.7K
+*
+]
+(
++5V
+J1-1 CONN-VBUS Power
+J1-2 CONN-VBUS Power
+U2-3 LDO-VIN Power
+)
+(
++3.3V
+U2-4 LDO-VOUT Power
+U1-1 MCU-VDD Power
+R1-2 Res_0603-2 Passive
+R2-2 Res_0603-2 Passive
+)
+(
+GND
+J1-3 CONN-GND Power
+U1-2 MCU-VSS Power
+U2-1 LDO-ADJ/GND Power
+)
+(
+SDA
+U1-10 MCU-PB7 Bidirectional
+U6-1 VL53L0X-SDA Bidirectional
+U7-1 VL53L0X-SDA Bidirectional
+R1-1 Res_0603-1 Passive
+)
+(
+SCL
+U1-11 MCU-PB6 Bidirectional
+U6-2 VL53L0X-SCL Bidirectional
+U7-2 VL53L0X-SCL Bidirectional
+R2-1 Res_0603-2 Passive
+)

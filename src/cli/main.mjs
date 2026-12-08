@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { parseProtel2 } from '../format/netlist.mjs';
+import { readBom } from '../format/bom.mjs';
 import { buildGraph } from '../graph/build.mjs';
 import { runAll } from '../checks/index.mjs';
 import { renderMarkdown } from '../report/markdown.mjs';
@@ -22,7 +23,7 @@ const VERSION = (() => {
 const HELP = `板手 BoardWrench v${VERSION}
 
 用法
-  boardwrench check <网表文件...> [--out <目录>] [--json]
+  boardwrench check <网表文件...> [--bom <文件>] [--out <目录>] [--json]
   boardwrench --help
   boardwrench --version
 
@@ -30,6 +31,7 @@ const HELP = `板手 BoardWrench v${VERSION}
   check 读取 Protel2 网表（嘉立创EDA 导出），跑 4 条检查，输出 REPORT.md 与 REPORT.html。
 
 选项
+  --bom <文件>   BOM 文件（xlsx / csv / json），启用 CH-01 与 CH-03
   --out <目录>   报告输出目录，默认 ./out
   --json         把结果打印成 JSON（不写文件）
   --help         显示本帮助
@@ -47,13 +49,17 @@ const HELP = `板手 BoardWrench v${VERSION}
  * @returns {{cmd:string|null, files:string[], out:string, json:boolean, help:boolean, version:boolean}}
  */
 export function parseArgs(argv) {
-  const opts = { cmd: null, files: [], out: 'out', json: false, help: false, version: false };
+  const opts = { cmd: null, files: [], out: 'out', bom: null, json: false, help: false, version: false };
   const rest = [];
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--help' || a === '-h') opts.help = true;
     else if (a === '--version' || a === '-v') opts.version = true;
     else if (a === '--json') opts.json = true;
+    else if (a === '--bom') {
+      opts.bom = argv[i + 1] ?? null;
+      i += 1;
+    }
     else if (a === '--out') {
       opts.out = argv[i + 1] ?? 'out';
       i += 1;
@@ -69,7 +75,7 @@ export function parseArgs(argv) {
 /**
  * @param {string[]} files
  */
-export function analyze(files) {
+export function analyze(files, ctx = {}) {
   const pages = [];
   const findings = [];
   let evaluated = 0;
@@ -79,7 +85,7 @@ export function analyze(files) {
     const text = readFileSync(file, 'utf8');
     const parsed = parseProtel2(text);
     const graph = buildGraph(parsed, file);
-    const run = runAll(graph);
+    const run = runAll(graph, ctx);
     pages.push({ file, components: graph.components.length, nets: graph.nets.length, results: run.results });
     findings.push(...run.findings);
     for (const r of run.results) {
@@ -107,6 +113,7 @@ function consoleSummary(ctx) {
   const lines = [];
   lines.push(`板手 BoardWrench v${VERSION}`);
   lines.push(`已解析 ${pages.length} 页 · ${comps} 个器件实例 · ${nets} 个网络`);
+  if (ctx.bom) lines.push(`BOM：${basename(ctx.bom.file)}（${ctx.bom.items.length} 行）`);
   const multi = pages.length > 1;
   for (const p of pages) {
     if (multi) lines.push(`  ${basename(p.file)}（${p.components} 器件 / ${p.nets} 网络）`);
@@ -162,7 +169,25 @@ export async function main(argv = process.argv.slice(2)) {
     }
   }
 
-  const ctx = analyze(opts.files);
+  let bom = null;
+  if (opts.bom) {
+    if (!existsSync(opts.bom)) {
+      process.stderr.write(`找不到 BOM：${opts.bom}\n`);
+      return 3;
+    }
+    try {
+      bom = readBom(opts.bom);
+    } catch (e) {
+      process.stderr.write(`读取 BOM 失败：${e.message}\n`);
+      return 3;
+    }
+    if (bom.problems && bom.problems.length > 0) {
+      process.stderr.write(`BOM 结构有问题：${bom.problems[0].message}\n`);
+      return 3;
+    }
+  }
+
+  const ctx = analyze(opts.files, { bom });
   const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
 
   if (opts.json) {

@@ -9,26 +9,26 @@
 输出：REPORT.md —— 每条问题带位号、网表行号或原理图坐标，附判据和误报说明
 ```
 
-**当前状态：v0.1.0 可跑。** 已实现 4 条检查（CH-00 网表自洽、CH-11 悬空与单引脚网络、CH-06 电源树断链、CH-07 耐压降额），输入是导出的 Protel2 网表，输出 `REPORT.md` 与单文件 `REPORT.html`。其余 9 条在 [`docs/checks.md`](docs/checks.md) 里标 `todo`。
+**当前状态：v0.1.0 可跑。** 已实现 8 条检查（CH-00 网表自洽、CH-11 悬空与单引脚连接、CH-01/CH-03 BOM 对比、CH-06 电源树、CH-07 耐压降额、CH-08 地址与片选、CH-09 I2C 上拉），输入是导出的 Protel2 网表 + 可选 BOM，输出 `REPORT.md` 与单文件 `REPORT.html`。其余 5 条在 [`docs/checks.md`](docs/checks.md) 里标 `todo`。
 
 本项目参加 `#嘉立创EDA CLI API AI硬件开发工具生态热身赛`，AI Agent 赛道，个人参赛，Apache-2.0。
 
 ## 屏 2 · 能查什么
 
-13 条，全部列在 [`docs/checks.md`](docs/checks.md)，带判据、误报防护和依赖数据。**已实现 4 条**（下表标 ✅），其余标 `todo`。
+13 条，全部列在 [`docs/checks.md`](docs/checks.md)，带判据、误报防护和依赖数据。**已实现 8 条**（下表标 ✅），其余标 `todo`。
 
 | ID | 检查 |
 |---|---|
 | CH-00 | 网表自洽（位号重复、引用不存在的位号、进 BOM 无型号） ✅ |
-| CH-01 | BOM 与原理图位号不一致 |
+| CH-01 | BOM 与原理图位号不一致 ✅ |
 | CH-02 | DNP 标记冲突（BOM / 原理图 / 实装三处） |
-| CH-03 | 位号属性不一致（value / mpn / footprint 两处不同） |
+| CH-03 | 位号属性不一致 ✅ |
 | CH-04 | 封装焊盘数与符号引脚数不等 |
 | CH-05 | 固件 pinmap 与网表不一致 |
 | CH-06 | 电源树断链（有负载无源 / 有源无负载） ✅ |
 | CH-07 | 耐压降额不足 1.5× ✅ |
-| CH-08 | 地址与片选冲突（I2C 地址重复 / SPI 片选复用） |
-| CH-09 | 上拉/下拉缺失或越界（阻值不在区间内） |
+| CH-08 | 地址与片选冲突 ✅ |
+| CH-09 | I2C 上拉缺失或越界 ✅ |
 | CH-10 | 晶振负载电容与手册不符 |
 | CH-11 | 悬空网络与单引脚连接 ✅ |
 | CH-12 | 坐标文件与 PCB 位号不一致 |
@@ -39,7 +39,7 @@
 
 ```bash
 # 从嘉立创EDA专业版导出网表（Protel2 格式），然后
-node bin/boardwrench.mjs check <网表文件...> [--out <目录>] [--json]
+node bin/boardwrench.mjs check <网表文件...> [--bom <BOM>] [--out <目录>] [--json]
 ```
 
 导出网表的办法（CLI，一次取一页）：
@@ -52,6 +52,13 @@ for (const pg of pages) {
   const f = await eda.sch_ManufactureData.getNetlistFile(pg.name, 'Protel2');
   await eda.sys_FileSystem.saveFile(await f.text(), `${pg.name}.net`);
 }
+```
+
+`--bom` 接受 xlsx（嘉立创导出）、csv（下单导出）、json（数组的数组）三种，启用 CH-01 与 CH-03：
+
+```bash
+node bin/boardwrench.mjs check samples/real-01/netlist/page_programmer-v1.net \
+  --bom samples/real-01/bom/bom_P1_e433d8c3.xlsx --out out/v1
 ```
 
 退出码：`0` 通过 / `1` 发现问题 / `2` 数据不足 / `3` 环境错误。
@@ -81,7 +88,7 @@ npm test
 | `TC2-samples` | 用官方 `format validate` 校验 `samples/min-01`、`min-02` |
 | `TC3-netlist-fixture` | 锁住真实工程网表的解析行为（器件/网络数、位号可非规则、网表带立创参数） |
 | `TC4-cli` | 退出码、报告文件、空输入、`--json` |
-| `CH-00/06/07/11-*` | 每条检查的正例与反例 |
+| `CH-00/01/03/06/07/08/09/11-*` | 每条检查的正例与反例（共 8 个文件） |
 
 ## 内部文档
 
