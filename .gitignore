@@ -13,3 +13,6 @@ samples/*.epro2
 samples/*.eprj2
 *.epro2
 *.eprj2
+
+# 界面登记表与模型缓存
+.boardwrench/

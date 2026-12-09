@@ -1,14 +1,16 @@
 // 本地 Web 服务。零依赖：只用 node:http。
-// 只监听 127.0.0.1，只允许访问 --root 目录内的工程。
+// 只监听 127.0.0.1。可访问的工程 = 启动根目录内自动扫到的 ∪ 用户手动加进来并登记过的。
 import { createServer } from 'node:http';
 import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
-import { join, resolve, relative, sep, basename } from 'node:path';
+import { join, resolve, relative, sep, basename, dirname } from 'node:path';
+import { homedir } from 'node:os';
 
 import { analyzeProject } from '../cli/main.mjs';
 import { checks } from '../checks/index.mjs';
 import { resolveProvider } from '../ai/config.mjs';
 import { arbitrate } from '../ai/arbitrate.mjs';
 import { answerQuestion } from '../ai/explain.mjs';
+import { loadStore, saveStore, addProject, removeProject, touchProject } from './store.mjs';
 import { renderApp } from './ui.mjs';
 
 const VERSION = (() => {
@@ -20,9 +22,8 @@ const VERSION = (() => {
 })();
 
 const json = (res, code, data) => {
-  const body = JSON.stringify(data);
   res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(body);
+  res.end(JSON.stringify(data));
 };
 
 const sse = (res) => {
@@ -47,7 +48,7 @@ function readBody(req) {
       if (chunks.length === 0) return resolveBody({});
       try {
         resolveBody(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-      } catch (e) {
+      } catch {
         reject(new Error('请求体不是合法 JSON'));
       }
     });
@@ -55,43 +56,29 @@ function readBody(req) {
   });
 }
 
-/** 找出 root 下含 *.eprj3 清单的目录（最多两层，避免扫全盘） */
-export function findProjects(root) {
-  const out = [];
-  const scan = (dir, depth) => {
-    let names;
-    try {
-      names = readdirSync(dir);
-    } catch {
-      return;
-    }
-    const manifests = names.filter((n) => n.endsWith('.eprj3'));
-    if (manifests.length > 0) {
-      const rel = relative(root, dir).split(sep).join('/') || '.';
-      out.push({ name: basename(dir), path: rel, manifest: manifests[0], pages: countPages(dir) });
-      return;
-    }
-    if (depth >= 2) return;
-    for (const n of names) {
-      if (n.startsWith('.') || n === 'node_modules') continue;
-      const full = join(dir, n);
-      try {
-        if (statSync(full).isDirectory()) scan(full, depth + 1);
-      } catch {
-        /* 跳过 */
-      }
-    }
-  };
-  scan(root, 0);
-  return out.sort((a, b) => a.name.localeCompare(b.name));
+/** 目录里有没有 .eprj3 清单；有就返回它的名字 */
+export function manifestOf(dir) {
+  try {
+    const name = readdirSync(dir).find((n) => n.endsWith('.eprj3'));
+    return name ? name.replace(/\.eprj3$/, '') : null;
+  } catch {
+    return null;
+  }
 }
 
 function countPages(dir) {
   let n = 0;
   const walk = (d) => {
     for (const name of readdirSync(d)) {
+      if (name.startsWith('.')) continue;
       const full = join(d, name);
-      if (statSync(full).isDirectory()) walk(full);
+      let st;
+      try {
+        st = statSync(full);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory()) walk(full);
       else if (name.endsWith('.esch2')) n += 1;
     }
   };
@@ -103,150 +90,310 @@ function countPages(dir) {
   return n;
 }
 
-function projectTree(dir, findings) {
+/** 扫描根目录下的工程（最多三层） */
+export function findProjects(root) {
+  const out = [];
+  const scan = (dir, depth) => {
+    let names;
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    if (names.some((n) => n.endsWith('.eprj3'))) {
+      out.push(resolve(dir));
+      return;
+    }
+    if (depth >= 3) return;
+    for (const n of names) {
+      if (n.startsWith('.') || n === 'node_modules') continue;
+      const full = join(dir, n);
+      try {
+        if (statSync(full).isDirectory()) scan(full, depth + 1);
+      } catch {
+        /* 跳过 */
+      }
+    }
+  };
+  scan(root, 0);
+  return out;
+}
+
+/** 嵌套文件树；只出目录与文件，隐藏点开头的 */
+export function projectTree(dir, findings = []) {
   const hits = new Set(
     findings.map((f) => String(f.evidence?.[0]?.file ?? '').replace(/\\/g, '/')).filter(Boolean),
   );
-  const nodes = [];
   const walk = (d) => {
-    const names = readdirSync(d).sort();
+    const dirs = [];
+    const files = [];
+    let names = [];
+    try {
+      names = readdirSync(d).sort();
+    } catch {
+      return [];
+    }
     for (const name of names) {
       if (name.startsWith('.')) continue;
       const full = join(d, name);
       const rel = relative(dir, full).split(sep).join('/');
-      if (statSync(full).isDirectory()) {
-        nodes.push({ type: 'dir', name, path: rel });
-        walk(full);
+      let st;
+      try {
+        st = statSync(full);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory()) {
+        dirs.push({ type: 'dir', name, path: rel, children: walk(full) });
       } else {
-        nodes.push({ type: 'file', name, path: rel, highlight: hits.has(rel) });
+        files.push({ type: 'file', name, path: rel, highlight: hits.has(rel) });
       }
     }
+    return [...dirs, ...files];
   };
-  walk(dir);
-  return nodes;
+  return walk(dir);
 }
 
 /**
  * @param {object} opts
- * @param {string} [opts.root] 允许访问的根目录
- * @param {object|null} [opts.provider] 注入模型（测试用）
- * @param {string|null} [opts.cacheDir]
+ * @param {string} [opts.root] 自动扫描的根目录
+ * @param {string} [opts.home] 登记表目录
  */
-export function createApp({ root = process.cwd(), provider = undefined, cacheDir = null, fetchImpl = undefined } = {}) {
+export function createApp({ root = process.cwd(), home = null, provider = undefined, cacheDir = null, fetchImpl = undefined } = {}) {
   const rootAbs = resolve(root);
+  const homeDir = home ? resolve(home) : join(process.cwd(), '.boardwrench');
   const ai = provider === undefined ? resolveProvider() : provider;
 
-  /** 把请求里的相对路径限制在 root 内 */
-  const safeDir = (relPath) => {
-    const abs = resolve(rootAbs, relPath || '.');
-    if (abs !== rootAbs && !abs.startsWith(rootAbs + sep)) throw new Error('越界路径');
-    if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error('目录不存在');
+  const store = loadStore(homeDir);
+  const persist = () => saveStore(homeDir, store);
+
+  /** 工程条目：登记过的 + 根目录扫到的 */
+  const listProjects = () => {
+    const seen = new Set();
+    const items = [];
+    for (const p of store.projects) {
+      const exists = existsSync(p.path);
+      const manifest = exists ? manifestOf(p.path) : null;
+      seen.add(p.path);
+      items.push({
+        id: p.path,
+        name: manifest || p.name,
+        parent: basename(dirname(p.path)),
+        path: p.path,
+        source: 'added',
+        exists,
+        valid: Boolean(manifest),
+        pages: exists && manifest ? countPages(p.path) : 0,
+        lastOpenedAt: p.lastOpenedAt ?? null,
+      });
+    }
+    for (const abs of findProjects(rootAbs)) {
+      if (seen.has(abs)) continue;
+      items.push({
+        id: abs,
+        name: manifestOf(abs) || basename(abs),
+        parent: basename(dirname(abs)),
+        path: abs,
+        source: 'scanned',
+        exists: true,
+        valid: true,
+        pages: countPages(abs),
+        lastOpenedAt: null,
+      });
+    }
+    // 排序：最近打开过的在前；都没打开过时页数多的在前（有两个页的真实工程更容易一眼看出东西）
+    items.sort((a, b) => {
+      const t = String(b.lastOpenedAt ?? '').localeCompare(String(a.lastOpenedAt ?? ''));
+      if (t !== 0) return t;
+      if (b.pages !== a.pages) return b.pages - a.pages;
+      return a.name.localeCompare(b.name);
+    });
+    return items;
+  };
+
+  /** 校验并返回工程绝对路径 */
+  const resolveProject = (id) => {
+    if (!id) throw new Error('缺少工程 id');
+    const abs = resolve(String(id));
+    const known = store.projects.some((p) => p.path === abs);
+    const inRoot = abs === rootAbs || abs.startsWith(rootAbs + sep);
+    if (!known && !inRoot) throw new Error('这个工程没有登记，也不是启动目录下的工程');
+    if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error('工程目录不存在');
+    if (!manifestOf(abs)) throw new Error('这个目录里没有 .eprj3 工程清单');
     return abs;
   };
 
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
-    try {
-      if (req.method === 'GET' && url.pathname === '/') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-        res.end(renderApp({ version: VERSION }));
-        return;
-      }
+    const p = url.pathname;
 
-      if (req.method === 'GET' && url.pathname === '/api/env') {
-        json(res, 200, {
-          version: VERSION,
-          model: ai ? ai.label : null,
-          providerSource: ai ? ai.source : null,
-          checks: checks.map((c) => ({ id: c.meta.id, title: c.meta.title })),
-        });
-        return;
-      }
-
-      if (req.method === 'GET' && url.pathname === '/api/projects') {
-        json(res, 200, { projects: findProjects(rootAbs) });
-        return;
-      }
-
-      if (req.method === 'GET' && url.pathname === '/api/project') {
-        const dir = safeDir(url.searchParams.get('path'));
-        const title = readProjectTitle(dir);
-        json(res, 200, { path: url.searchParams.get('path'), title, tree: projectTree(dir, []) });
-        return;
-      }
-
-      if (req.method === 'POST' && url.pathname === '/api/check') {
-        const body = await readBody(req);
-        const dir = safeDir(body.path);
-        const ctx = analyzeProject(dir);
-        json(res, 200, {
-          project: basename(dir),
-          pages: ctx.pages.map((p) => ({ label: p.label, components: p.components, nets: p.nets })),
-          totalComponents: ctx.pages.reduce((n, p) => n + p.components, 0),
-          totalNets: ctx.pages.reduce((n, p) => n + p.nets, 0),
-          findings: ctx.findings,
-          summary: ctx.summary,
-          problems: ctx.project?.problems ?? [],
-        });
-        return;
-      }
-
-      if (req.method === 'POST' && url.pathname === '/api/chat') {
-        const body = await readBody(req);
-        const dir = safeDir(body.path);
-        const ctx = analyzeProject(dir);
-        const send = sse(res);
-        send({ type: 'status', text: '已读取 ' + ctx.pages.length + ' 页' });
-        try {
-          await answerQuestion({
-            provider: ai,
-            question: String(body.question ?? ''),
-            result: ctx,
-            graphs: ctx.graphs ?? [],
-            history: Array.isArray(body.history) ? body.history : [],
-            onDelta: (text) => send({ type: 'delta', text }),
-            fetchImpl: fetchImpl ?? fetch,
-          });
-          send({ type: 'done' });
-        } catch (e) {
-          send({ type: 'error', text: String(e).slice(0, 300) });
-        }
-        res.end();
-        return;
-      }
-
-      if (req.method === 'POST' && url.pathname === '/api/arbitrate') {
-        const body = await readBody(req);
-        const dir = safeDir(body.path);
-        const ctx = analyzeProject(dir);
-        const send = sse(res);
-        try {
-          const { findings, stats } = await arbitrate(ctx.findings, {
-            graphs: ctx.graphs ?? [],
-            provider: ai,
-            cacheDir,
-            fetchImpl: fetchImpl ?? fetch,
-            onEvent: (ev) => send(ev),
-          });
-          ctx.findings = findings;
-          send({ type: 'done', stats });
-        } catch (e) {
-          send({ type: 'error', text: String(e).slice(0, 300) });
-        }
-        res.end();
-        return;
-      }
-
-      json(res, 404, { error: '没有这个接口' });
-    } catch (e) {
-      json(res, 400, { error: String(e.message ?? e) });
+    if (req.method === 'GET' && p === '/') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(renderApp({ version: VERSION }));
+      return;
     }
+
+    if (req.method === 'GET' && p === '/api/env') {
+      json(res, 200, {
+        version: VERSION,
+        model: ai ? ai.label : null,
+        providerSource: ai ? ai.source : null,
+        root: rootAbs,
+        home: homeDir,
+        checks: checks.map((c) => ({ id: c.meta.id, title: c.meta.title })),
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && p === '/api/projects') {
+      json(res, 200, { projects: listProjects(), lastId: store.lastPath ?? null });
+      return;
+    }
+
+    if (req.method === 'POST' && p === '/api/projects/add') {
+      const body = await readBody(req);
+      const raw = String(body.path ?? '').trim();
+      if (!raw) throw new Error('请填写工程目录路径');
+      const abs = resolve(raw);
+      if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error('目录不存在');
+      const manifest = manifestOf(abs);
+      if (!manifest) throw new Error('这个目录里没有 .eprj3 工程清单（应该有一个 xxx.eprj3 文件）');
+      const { project } = addProject(store, abs);
+      touchProject(store, project.path);
+      persist();
+      json(res, 200, {
+        project: {
+          id: project.path,
+          name: manifest,
+          parent: basename(dirname(project.path)),
+          path: project.path,
+          source: 'added',
+          exists: true,
+          valid: true,
+          pages: countPages(project.path),
+          lastOpenedAt: project.lastOpenedAt,
+        },
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && p === '/api/projects/remove') {
+      const body = await readBody(req);
+      const removed = removeProject(store, String(body.id ?? ''));
+      if (removed) persist();
+      json(res, 200, { removed, projects: listProjects() });
+      return;
+    }
+
+    if (req.method === 'POST' && p === '/api/projects/open') {
+      const body = await readBody(req);
+      const abs = resolveProject(body.id);
+      touchProject(store, abs);
+      persist();
+      json(res, 200, { id: abs, name: manifestOf(abs), tree: projectTree(abs, []) });
+      return;
+    }
+
+    if (req.method === 'GET' && p === '/api/browse') {
+      const raw = url.searchParams.get('path') || homedir();
+      const abs = resolve(raw);
+      if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error('目录不存在');
+      let names = [];
+      try {
+        names = readdirSync(abs).sort();
+      } catch {
+        throw new Error('没有权限读取这个目录');
+      }
+      const dirs = [];
+      for (const name of names) {
+        if (name.startsWith('.') || name === 'node_modules') continue;
+        const full = join(abs, name);
+        try {
+          if (!statSync(full).isDirectory()) continue;
+        } catch {
+          continue;
+        }
+        const manifest = manifestOf(full);
+        dirs.push({ name, path: full, isProject: Boolean(manifest) });
+      }
+      json(res, 200, {
+        path: abs,
+        parent: dirname(abs) === abs ? null : dirname(abs),
+        isProject: Boolean(manifestOf(abs)),
+        dirs,
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && p === '/api/check') {
+      const body = await readBody(req);
+      const abs = resolveProject(body.id ?? body.path);
+      const ctx = analyzeProject(abs);
+      json(res, 200, {
+        project: manifestOf(abs) || basename(abs),
+        pages: ctx.pages.map((x) => ({ label: x.label, components: x.components, nets: x.nets })),
+        totalComponents: ctx.pages.reduce((n, x) => n + x.components, 0),
+        totalNets: ctx.pages.reduce((n, x) => n + x.nets, 0),
+        findings: ctx.findings,
+        summary: ctx.summary,
+        problems: ctx.project?.problems ?? [],
+        tree: projectTree(abs, ctx.findings),
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && p === '/api/chat') {
+      const body = await readBody(req);
+      const abs = resolveProject(body.id ?? body.path);
+      const ctx = analyzeProject(abs);
+      const send = sse(res);
+      send({ type: 'status', text: `已读取 ${ctx.pages.length} 页` });
+      try {
+        await answerQuestion({
+          provider: ai,
+          question: String(body.question ?? ''),
+          result: ctx,
+          graphs: ctx.graphs ?? [],
+          history: Array.isArray(body.history) ? body.history : [],
+          onDelta: (text) => send({ type: 'delta', text }),
+          fetchImpl: fetchImpl ?? fetch,
+        });
+        send({ type: 'done' });
+      } catch (e) {
+        send({ type: 'error', text: String(e).slice(0, 300) });
+      }
+      res.end();
+      return;
+    }
+
+    if (req.method === 'POST' && p === '/api/arbitrate') {
+      const body = await readBody(req);
+      const abs = resolveProject(body.id ?? body.path);
+      const ctx = analyzeProject(abs);
+      const send = sse(res);
+      try {
+        const { findings, stats } = await arbitrate(ctx.findings, {
+          graphs: ctx.graphs ?? [],
+          provider: ai,
+          cacheDir: cacheDir ?? join(homeDir, 'ai-cache'),
+          fetchImpl: fetchImpl ?? fetch,
+          onEvent: (ev) => send(ev),
+        });
+        send({ type: 'done', stats, findings });
+      } catch (e) {
+        send({ type: 'error', text: String(e).slice(0, 300) });
+      }
+      res.end();
+      return;
+    }
+
+    json(res, 404, { error: '没有这个接口' });
   };
 
   return createServer((req, res) => {
     handler(req, res).catch((e) => {
       try {
-        json(res, 500, { error: String(e.message ?? e) });
+        json(res, 400, { error: String(e.message ?? e) });
       } catch {
         res.end();
       }
@@ -254,23 +401,10 @@ export function createApp({ root = process.cwd(), provider = undefined, cacheDir
   });
 }
 
-function readProjectTitle(dir) {
-  try {
-    const manifest = readdirSync(dir).find((n) => n.endsWith('.eprj3'));
-    if (!manifest) return basename(dir);
-    return manifest.replace(/\.eprj3$/, '');
-  } catch {
-    return basename(dir);
-  }
-}
-
 /** 启动并返回实际端口 */
 export function startServer(opts = {}) {
   const server = createApp(opts);
-  const port = opts.port ?? 0;
   return new Promise((r) => {
-    server.listen(port, '127.0.0.1', () => {
-      r({ server, port: server.address().port });
-    });
+    server.listen(opts.port ?? 0, '127.0.0.1', () => r({ server, port: server.address().port }));
   });
 }
