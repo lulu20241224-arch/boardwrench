@@ -56,6 +56,7 @@ function findingsHtml(findings) {
       .join('\n')}</pre>
     ${f.suggestion ? `<div class="label">建议</div><div>${esc(f.suggestion)}</div>` : ''}
     ${f.possibleFalsePositive ? `<div class="label">可能的误报</div><div>${esc(f.possibleFalsePositive)}</div>` : ''}
+    ${f.ai ? `<div class="label">模型仲裁</div><div><b>${esc(f.ai.verdict)}</b>${f.aiDowngradedFrom ? `（由 ${esc(f.aiDowngradedFrom)} 降级为提示）` : ''} — ${esc(f.ai.reason)}</div>` : ''}
   </div>`,
     )
     .join('\n');

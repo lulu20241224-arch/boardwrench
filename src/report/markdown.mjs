@@ -56,6 +56,12 @@ export function renderMarkdown(ctx) {
         out.push(`**可能的误报** ${f.possibleFalsePositive}`);
         out.push('');
       }
+      if (f.ai) {
+        const downgraded = f.aiDowngradedFrom ? `（由 ${f.aiDowngradedFrom} 降级为提示）` : '';
+        out.push(`**模型仲裁** ${f.ai.verdict}${downgraded} — ${f.ai.reason}`);
+        if (f.ai.evidence && f.ai.evidence.length) out.push(`　依据：${f.ai.evidence.join('；')}`);
+        out.push('');
+      }
     }
   }
 

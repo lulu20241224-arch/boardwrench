@@ -329,6 +329,8 @@ export function buildPageGraph(project, pageDoc) {
     file: relativePath,
     pageTitle: project.metaOf(pageDoc)?.title ?? '',
     pageUuid: pageDoc.uuid,
+    // 所属原理图。跨页网络只在同一份原理图内成立，不同原理图（例如两个修订版）之间不共享网络。
+    schematicUuid: project.metaOf(pageDoc)?.schematic ?? null,
     components,
     nets: finalNets,
     byDesignator,

@@ -8,6 +8,8 @@ import { parseProtel2 } from '../format/netlist.mjs';
 import { readBom, indexByDesignator } from '../format/bom.mjs';
 import { readProject } from '../format/eprj3.mjs';
 import { buildGraphsFromProject } from '../graph/from-eprj3.mjs';
+import { resolveProvider } from '../ai/config.mjs';
+import { arbitrate } from '../ai/arbitrate.mjs';
 import { buildGraph } from '../graph/build.mjs';
 import { runAll } from '../checks/index.mjs';
 import { renderMarkdown } from '../report/markdown.mjs';
@@ -25,8 +27,8 @@ const VERSION = (() => {
 const HELP = `板手 BoardWrench v${VERSION}
 
 用法
-  boardwrench check <网表文件...> [--bom <文件>] [--out <目录>] [--json]
-  boardwrench check --project <工程目录>  [--bom <文件>] [--out <目录>] [--json]
+  boardwrench check <网表文件...> [--bom <文件>] [--ai] [--out <目录>] [--json]
+  boardwrench check --project <工程目录>  [--bom <文件>] [--ai] [--out <目录>] [--json]
   boardwrench --help
   boardwrench --version
 
@@ -39,6 +41,7 @@ const HELP = `板手 BoardWrench v${VERSION}
   --project <目录>  .eprj3 工程文件夹，直接解析（免导出）
   --bom <文件>   BOM 文件（xlsx / csv / json），启用 CH-01 与 CH-03
   --out <目录>   报告输出目录，默认 ./out
+  --ai           让模型对告警做误报仲裁（只能降级为提示，不会删除告警）
   --json         把结果打印成 JSON（不写文件）
   --help         显示本帮助
   --version      显示版本
@@ -55,13 +58,14 @@ const HELP = `板手 BoardWrench v${VERSION}
  * @returns {{cmd:string|null, files:string[], out:string, json:boolean, help:boolean, version:boolean}}
  */
 export function parseArgs(argv) {
-  const opts = { cmd: null, files: [], out: 'out', bom: null, project: null, json: false, help: false, version: false };
+  const opts = { cmd: null, files: [], out: 'out', bom: null, project: null, ai: false, json: false, help: false, version: false };
   const rest = [];
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--help' || a === '-h') opts.help = true;
     else if (a === '--version' || a === '-v') opts.version = true;
     else if (a === '--json') opts.json = true;
+    else if (a === '--ai') opts.ai = true;
     else if (a === '--project') {
       opts.project = argv[i + 1] ?? null;
       i += 1;
@@ -177,6 +181,7 @@ export function analyzeProject(dir, ctx = {}) {
     findings,
     summary: { evaluated, notEvaluated },
     project,
+    graphs,
     bomPage: bomTarget ? bomTarget.pageTitle : null,
   };
 }
@@ -272,6 +277,27 @@ export async function main(argv = process.argv.slice(2)) {
     return 3;
   }
   const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+  if (opts.ai && ctx.findings.length > 0) {
+    const provider = resolveProvider();
+    if (!provider) {
+      process.stdout.write('未配置模型，跳过误报仲裁。\n');
+    } else {
+      process.stdout.write(`误报仲裁（${provider.label}）…\n`);
+      const { findings, stats } = await arbitrate(ctx.findings, {
+        graphs: ctx.graphs ?? [],
+        provider,
+        cacheDir: join(resolve(opts.out), 'ai-cache'),
+        onEvent: (ev) => {
+          if (ev.type === 'arbitrate_done') process.stdout.write(`  · ${ev.subject} → ${ev.verdict}\n`);
+          if (ev.type === 'arbitrate_rejected') process.stdout.write(`  · ${ev.subject} → 输出不合法，保持原样\n`);
+        },
+      });
+      ctx.findings = findings;
+      ctx.aiStats = stats;
+      process.stdout.write(`仲裁完成：送审 ${stats.tried} 条，降级 ${stats.downgraded} 条，缓存命中 ${stats.cached} 条，不合法 ${stats.rejected} 条\n`);
+    }
+  }
 
   if (opts.json) {
     process.stdout.write(`${JSON.stringify({ version: VERSION, generatedAt, ...ctx }, null, 2)}\n`);
