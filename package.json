@@ -1,6 +1,6 @@
 {
   "name": "boardwrench",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "读取嘉立创EDA工程，查出结构与一致性问题，给出带证据行号的问题清单和下一步动作",
   "license": "Apache-2.0",
   "type": "module",
@@ -16,7 +16,10 @@
     "check": "node bin/boardwrench.mjs check",
     "demo:v1": "node bin/boardwrench.mjs check samples/real-01/netlist/page_programmer-v1.net --bom samples/real-01/bom/bom_P1_e433d8c3.xlsx --out out/v1",
     "demo:v2": "node bin/boardwrench.mjs check samples/real-01/netlist/page_programmer-v2.net --bom samples/real-01/bom/bom_P1_f5cab2bf.xlsx --out out/v2",
-    "demo:fixtures": "for f in samples/fixtures/*.net; do echo \"== $f\"; node bin/boardwrench.mjs check \"$f\" --out out/fx; done"
+    "demo:fixtures": "for f in samples/fixtures/*.net; do echo \"== $f\"; node bin/boardwrench.mjs check \"$f\" --out out/fx; done",
+    "check:project": "node bin/boardwrench.mjs check --project samples/real-01/eprj3",
+    "demo:project": "node bin/boardwrench.mjs check --project samples/real-01/eprj3 --out out/proj",
+    "verify:eprj3": "node tools/verify-eprj3.mjs samples/real-01/eprj3 e433d8c3 samples/real-01/netlist/page_programmer-v1.net"
   },
   "files": [
     "bin",

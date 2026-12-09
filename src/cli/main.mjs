@@ -5,7 +5,9 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { parseProtel2 } from '../format/netlist.mjs';
-import { readBom } from '../format/bom.mjs';
+import { readBom, indexByDesignator } from '../format/bom.mjs';
+import { readProject } from '../format/eprj3.mjs';
+import { buildGraphsFromProject } from '../graph/from-eprj3.mjs';
 import { buildGraph } from '../graph/build.mjs';
 import { runAll } from '../checks/index.mjs';
 import { renderMarkdown } from '../report/markdown.mjs';
@@ -24,13 +26,17 @@ const HELP = `板手 BoardWrench v${VERSION}
 
 用法
   boardwrench check <网表文件...> [--bom <文件>] [--out <目录>] [--json]
+  boardwrench check --project <工程目录>  [--bom <文件>] [--out <目录>] [--json]
   boardwrench --help
   boardwrench --version
 
 说明
-  check 读取 Protel2 网表（嘉立创EDA 导出），跑 4 条检查，输出 REPORT.md 与 REPORT.html。
+  check 支持两种输入，跑同一套检查，输出 REPORT.md 与 REPORT.html：
+    · 网表文件：Protel2（嘉立创EDA 导出），不需要客户端
+    · --project：直接读 .eprj3 工程文件夹，不需要客户端、不需要先导出
 
 选项
+  --project <目录>  .eprj3 工程文件夹，直接解析（免导出）
   --bom <文件>   BOM 文件（xlsx / csv / json），启用 CH-01 与 CH-03
   --out <目录>   报告输出目录，默认 ./out
   --json         把结果打印成 JSON（不写文件）
@@ -49,14 +55,17 @@ const HELP = `板手 BoardWrench v${VERSION}
  * @returns {{cmd:string|null, files:string[], out:string, json:boolean, help:boolean, version:boolean}}
  */
 export function parseArgs(argv) {
-  const opts = { cmd: null, files: [], out: 'out', bom: null, json: false, help: false, version: false };
+  const opts = { cmd: null, files: [], out: 'out', bom: null, project: null, json: false, help: false, version: false };
   const rest = [];
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--help' || a === '-h') opts.help = true;
     else if (a === '--version' || a === '-v') opts.version = true;
     else if (a === '--json') opts.json = true;
-    else if (a === '--bom') {
+    else if (a === '--project') {
+      opts.project = argv[i + 1] ?? null;
+      i += 1;
+    } else if (a === '--bom') {
       opts.bom = argv[i + 1] ?? null;
       i += 1;
     }
@@ -106,6 +115,72 @@ export function analyze(files, ctx = {}) {
   };
 }
 
+/**
+ * 直接读 .eprj3 工程目录。
+ * @param {string} dir
+ * @param {object} ctx
+ */
+export function analyzeProject(dir, ctx = {}) {
+  const project = readProject(dir);
+  const graphs = buildGraphsFromProject(project);
+  if (graphs.length === 0) {
+    return { pages: [], inputs: [], results: [], findings: [], summary: { evaluated: 0, notEvaluated: 0 }, empty: true };
+  }
+
+  // 一个 BOM 只可能属于其中一页。按位号重合度选最匹配的那页，
+  // 其余页标为"未提供 BOM"，避免把别的页的位号报成缺失。
+  let bomTarget = null;
+  if (ctx.bom && graphs.length > 1) {
+    const bomSet = new Set(indexByDesignator(ctx.bom).keys());
+    let best = -1;
+    for (const graph of graphs) {
+      const hit = graph.components.filter((c) => c.inBom && bomSet.has(c.designator)).length;
+      if (hit > best) {
+        best = hit;
+        bomTarget = graph;
+      }
+    }
+  } else if (ctx.bom) {
+    bomTarget = graphs[0];
+  }
+
+  const pages = [];
+  const findings = [];
+  let evaluated = 0;
+  let notEvaluated = 0;
+
+  for (const graph of graphs) {
+    const pageCtx = bomTarget === graph ? ctx : { ...ctx, bom: null };
+    const run = runAll(graph, pageCtx);
+    pages.push({
+      file: graph.file,
+      label: graph.pageTitle || graph.pageUuid.slice(0, 8),
+      components: graph.components.length,
+      nets: graph.nets.length,
+      results: run.results,
+      bomMatched: bomTarget === graph,
+    });
+    findings.push(...run.findings);
+    for (const r of run.results) {
+      evaluated += r.stats.evaluated;
+      notEvaluated += r.stats.notEvaluated;
+    }
+  }
+
+  const order = { error: 0, warn: 1, info: 2 };
+  findings.sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3));
+
+  return {
+    pages,
+    inputs: pages.map(({ file, components, nets }) => ({ file, components, nets })),
+    results: pages.flatMap((p) => p.results),
+    findings,
+    summary: { evaluated, notEvaluated },
+    project,
+    bomPage: bomTarget ? bomTarget.pageTitle : null,
+  };
+}
+
 function consoleSummary(ctx) {
   const { pages, findings, summary } = ctx;
   const comps = pages.reduce((n, i) => n + i.components, 0);
@@ -116,7 +191,7 @@ function consoleSummary(ctx) {
   if (ctx.bom) lines.push(`BOM：${basename(ctx.bom.file)}（${ctx.bom.items.length} 行）`);
   const multi = pages.length > 1;
   for (const p of pages) {
-    if (multi) lines.push(`  ${basename(p.file)}（${p.components} 器件 / ${p.nets} 网络）`);
+    if (multi) lines.push(`  ${p.label ?? basename(p.file)}（${p.components} 器件 / ${p.nets} 网络）`);
     for (const r of p.results) {
       const n = r.findings.length;
       const tail = r.stats.notEvaluated > 0 ? ` · 未判定 ${r.stats.notEvaluated} 项` : '';
@@ -158,8 +233,12 @@ export async function main(argv = process.argv.slice(2)) {
     process.stderr.write(opts.cmd ? `未知命令：${opts.cmd}\n\n${HELP}` : HELP);
     return 3;
   }
-  if (opts.files.length === 0) {
-    process.stderr.write(`缺少网表文件。\n\n${HELP}`);
+  if (!opts.project && opts.files.length === 0) {
+    process.stderr.write(`缺少输入。给网表文件，或用 --project 指向 .eprj3 目录。\n\n${HELP}`);
+    return 3;
+  }
+  if (opts.project && !existsSync(opts.project)) {
+    process.stderr.write(`找不到工程目录：${opts.project}\n`);
     return 3;
   }
   for (const f of opts.files) {
@@ -187,7 +266,11 @@ export async function main(argv = process.argv.slice(2)) {
     }
   }
 
-  const ctx = analyze(opts.files, { bom });
+  const ctx = opts.project ? analyzeProject(opts.project, { bom }) : analyze(opts.files, { bom });
+  if (ctx.empty) {
+    process.stderr.write(`工程里没有原理图页：${opts.project}\n`);
+    return 3;
+  }
   const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
 
   if (opts.json) {

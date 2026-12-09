@@ -38,7 +38,10 @@
 ## 屏 3 · 怎么用
 
 ```bash
-# 从嘉立创EDA专业版导出网表（Protel2 格式），然后
+# 模式一：直接读工程文件夹（推荐，不需要客户端）
+node bin/boardwrench.mjs check --project <工程.eprj3 目录> [--bom <BOM>] [--out <目录>]
+
+# 模式二：读导出的网表
 node bin/boardwrench.mjs check <网表文件...> [--bom <BOM>] [--out <目录>] [--json]
 ```
 
@@ -66,8 +69,10 @@ node bin/boardwrench.mjs check samples/real-01/netlist/page_programmer-v1.net \
 ### 演示：同一块板的两个版本
 
 ```bash
-npm run demo:v1   # CN2 排针一个引脚都没连，报 1 条 error + 2 条 warn
-npm run demo:v2   # 修好后 0 条
+npm run demo:project   # 直接读 .eprj3，两页都跑，报 3 条（v1 页的 CN2 悬空）
+npm run demo:v1        # 读导出的网表，同一页，同样报 3 条
+npm run demo:v2        # v2 页，修好后 0 条
+npm run verify:eprj3   # 对账：自建图 vs 客户端网表，逐引脚比
 ```
 
 `v1` 的 7 脚排针 CN2 完全悬空、TXD/RXD 各只连一端——这是真实工程里真实存在的缺陷，`v2` 把它连上了。报告在 `out/v1/REPORT.html` 与 `out/v2/REPORT.html`。
@@ -88,6 +93,7 @@ npm test
 | `TC2-samples` | 用官方 `format validate` 校验 `samples/min-01`、`min-02` |
 | `TC3-netlist-fixture` | 锁住真实工程网表的解析行为（器件/网络数、位号可非规则、网表带立创参数） |
 | `TC4-cli` | 退出码、报告文件、空输入、`--json` |
+| `TC5-eprj3` | 记录流解析（墓碑、ticket 合并）、直读建图、**与客户端网表逐引脚对账** |
 | `CH-00/01/03/06/07/08/09/11-*` | 每条检查的正例与反例（共 8 个文件） |
 
 ## 内部文档
