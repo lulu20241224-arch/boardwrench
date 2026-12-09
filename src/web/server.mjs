@@ -12,6 +12,10 @@ import { arbitrate } from '../ai/arbitrate.mjs';
 import { answerQuestion } from '../ai/explain.mjs';
 import { loadStore, saveStore, addProject, removeProject, touchProject } from './store.mjs';
 import { renderApp } from './ui.mjs';
+import { renderMarkdown } from '../report/markdown.mjs';
+import { renderHtml } from '../report/html.mjs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 const VERSION = (() => {
   try {
@@ -223,6 +227,24 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     return abs;
   };
 
+  /** 报告落盘到 <home>/reports/<slug>/，返回路径 */
+  const writeReports = (ctx, projectName) => {
+    const slug = `${String(projectName).replace(/[^\w\u4e00-\u9fa5-]+/g, '-')}-${createHash('sha1').update(ctx.pages?.[0]?.file ?? projectName).digest('hex').slice(0, 6)}`;
+    const dir = join(homeDir, 'reports', slug);
+    try {
+      mkdirSync(dir, { recursive: true });
+      const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      const payload = { generatedAt, version: VERSION, inputs: ctx.inputs, results: ctx.results, findings: ctx.findings, summary: ctx.summary };
+      const mdPath = join(dir, 'REPORT.md');
+      const htmlPath = join(dir, 'REPORT.html');
+      writeFileSync(mdPath, renderMarkdown(payload), 'utf8');
+      writeFileSync(htmlPath, renderHtml(payload), 'utf8');
+      return { dir, md: mdPath, html: htmlPath };
+    } catch {
+      return null;
+    }
+  };
+
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     const p = url.pathname;
@@ -329,8 +351,11 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
       const body = await readBody(req);
       const abs = resolveProject(body.id ?? body.path);
       const ctx = analyzeProject(abs);
+      const projectName = manifestOf(abs) || basename(abs);
+      const reports = writeReports(ctx, projectName);
       json(res, 200, {
-        project: manifestOf(abs) || basename(abs),
+        project: projectName,
+        reports,
         pages: ctx.pages.map((x) => ({ label: x.label, components: x.components, nets: x.nets })),
         totalComponents: ctx.pages.reduce((n, x) => n + x.components, 0),
         totalNets: ctx.pages.reduce((n, x) => n + x.nets, 0),
@@ -384,6 +409,18 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         send({ type: 'error', text: String(e).slice(0, 300) });
       }
       res.end();
+      return;
+    }
+
+    if (req.method === 'GET' && p === '/api/report') {
+      const abs = resolveProject(url.searchParams.get('id'));
+      const format = url.searchParams.get('format') === 'md' ? 'md' : 'html';
+      const ctx = analyzeProject(abs);
+      const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      const payload = { generatedAt, version: VERSION, inputs: ctx.inputs, results: ctx.results, findings: ctx.findings, summary: ctx.summary };
+      const body = format === 'md' ? renderMarkdown(payload) : renderHtml(payload);
+      res.writeHead(200, { 'content-type': format === 'md' ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8' });
+      res.end(body);
       return;
     }
 

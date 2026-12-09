@@ -1,6 +1,6 @@
 {
   "name": "boardwrench",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "读取嘉立创EDA工程，查出结构与一致性问题，给出带证据行号的问题清单和下一步动作",
   "license": "Apache-2.0",
   "type": "module",
