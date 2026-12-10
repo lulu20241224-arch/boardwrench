@@ -18,13 +18,13 @@ body{margin:0;background:var(--bg);color:var(--fg);font:13.5px/1.6 -apple-system
 
 /* ============ 活动栏（最左窄条） ============ */
 .activity{width:46px;flex:0 0 46px;background:#0a0c10;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding-top:6px;gap:2px}
-.act{width:46px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#5c667a;position:relative;border:none;background:none}
-.act:hover{color:#c3ccdb}
-.act.on{color:#e4e7ee}
-.act.on:before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;background:var(--blue);border-radius:0 2px 2px 0}
-.act svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.act .tip{position:absolute;left:50px;top:11px;background:#222733;border:1px solid var(--line);color:var(--fg);font-size:12px;padding:3px 8px;border-radius:5px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .1s;z-index:5}
-.act:hover .tip{opacity:1}
+.activity .act{width:46px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#5c667a;position:relative;border:none;background:none}
+.activity .act:hover{color:#c3ccdb}
+.activity .act.on{color:#e4e7ee}
+.activity .act.on:before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;background:var(--blue);border-radius:0 2px 2px 0}
+.activity .act svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.activity .act .tip{position:absolute;left:50px;top:11px;background:#222733;border:1px solid var(--line);color:var(--fg);font-size:12px;padding:3px 8px;border-radius:5px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .1s;z-index:5}
+.activity .act:hover .tip{opacity:1}
 
 /* ============ 侧面板 ============ */
 .side{width:272px;flex:0 0 272px;background:var(--bg2);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
@@ -44,7 +44,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:13.5px/1.6 -apple-system
 .tree .row.open .car{transform:rotate(90deg)}
 .tree .row .nm{overflow:hidden;text-overflow:ellipsis}
 .tree .row.hit .nm{color:#ffcf87}
-.tree .row .badge{margin-left:auto;width:6px;height:6px;border-radius:50%;background:var(--warn);flex:0 0 6px}
+.tree .row .dot{margin-left:auto;width:6px;height:6px;border-radius:50%;background:var(--warn);flex:0 0 6px}
 .tree .kids{margin-left:12px;border-left:1px solid #1f242e;padding-left:2px}
 .tree .kids[hidden]{display:none}
 .ico{width:15px;height:15px;flex:0 0 15px;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:9px;font-family:var(--mono);font-weight:600;color:#0d0f13}
@@ -123,7 +123,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 .card .why{color:var(--fg2);font-size:13px;margin:3px 0 8px}
 .card .lbl{color:var(--fg3);font-size:11px;margin:9px 0 3px;letter-spacing:.04em}
 .card pre{margin:0;font-family:var(--mono);font-size:11.5px;color:#c7cede;background:#0a0c10;border:1px solid var(--line);border-radius:6px;padding:8px 10px;overflow:auto;white-space:pre-wrap}
-.card .act{color:#cfe0ff;font-size:12.5px}
+.card .act{color:#cfe0ff;font-size:12.5px;line-height:1.65;word-break:break-word}
 .card .ai{margin-top:9px;font-size:12px;color:#c9b6ff;border-top:1px dashed var(--line);padding-top:7px}
 
 /* 输出文件 */
@@ -249,7 +249,8 @@ const SEV = { error:'必须修', warn:'需要确认', info:'提示' };
 const ICONS = {
   '.esch2': ['页','#7db4ff'], '.esym': ['符','#c09bff'], '.efoo': ['封','#f0b27a'],
   '.edev': ['器','#6fd8c8'], '.epcb2':['板','#7ddc9b'], '.ecfg':['配','#9aa3b2'],
-  '.eprj3': ['工','#e4e7ee'], '.net':['网','#f5c26b'], '.eblob':['图','#a0aec0'],
+  '.eprj3': ['工','#e4e7ee'], '.eprj2': ['工','#c8b6ff'], '.eprj': ['工','#c8b6ff'],
+  '.epro2': ['包','#8fa4c8'], '.net':['网','#f5c26b'], '.eblob':['图','#a0aec0'],
 };
 const state = { projects: [], id: null, tree: null, panel: 'files', busy: false, results: 0 };
 
@@ -323,7 +324,7 @@ function renderTree(nodes) {
       } else {
         const row = el('<div class="row file' + (n.highlight ? ' hit' : '') + '" title="' + esc(n.path) + '">'
           + '<span class="car"></span>' + iconFor(n.name) + '<span class="nm">' + esc(n.name) + '</span>'
-          + (n.highlight ? '<span class="badge"></span>' : '') + '</div>');
+          + (n.highlight ? '<span class="dot"></span>' : '') + '</div>');
         if (n.highlight) row.onclick = () => focusFile(n.path);
         parent.appendChild(row);
       }
@@ -603,6 +604,8 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal
   if (target) {
     $('#pathInput').value = target.path;
     openProject(target.id, true);
+    // 方便截图与演示：带 ?auto=1 打开时自动跑一遍
+    if (new URLSearchParams(location.search).get('auto') === '1') run(target.id);
   }
 })();
 </script>
