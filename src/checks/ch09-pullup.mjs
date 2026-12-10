@@ -3,6 +3,7 @@
 // 其他类型的网络（复位、BOOT、片选）需要器件手册才知道要求，本轮不做。
 import { isRailName } from '../util/voltage.mjs';
 import { parseValue } from '../util/value.mjs';
+import { pinEvidence } from '../util/evidence.mjs';
 
 export const meta = {
   id: 'CH-09',
@@ -83,7 +84,7 @@ export function run(graph) {
         `该总线上有 ${devices.length} 个器件（${devices.map((d) => d.designator).join('、')}），但没有任何电阻把这条线接到电源轨`,
         [
           { file: graph.file, line: net.line, text: `网络 ${net.name}` },
-          ...net.pins.slice(0, 3).map((p) => ({ file: graph.file, line: p.line, text: p.raw })),
+          ...net.pins.slice(0, 3).map((p) => pinEvidence(graph, p, p.raw)),
         ],
         '在 SDA 与 SCL 上各加一个 2.2k–10k 上拉到该总线的电源轨',
         '若某一颗芯片或模组内部已经带上拉，外部可以不加——看器件手册',

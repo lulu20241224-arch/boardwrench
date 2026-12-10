@@ -1,6 +1,7 @@
 // CH-06 电源树断链：电源轨有负载但没有源。
 // 判据靠引脚名与器件属性，不猜。宁可漏报。
 import { isRailName, voltageOf } from '../util/voltage.mjs';
+import { pinEvidence } from '../util/evidence.mjs';
 
 export const meta = {
   id: 'CH-06',
@@ -61,7 +62,7 @@ export function run(graph) {
       `该电源轨上有 ${net.pins.length} 个引脚，但没有一个引脚名属于电源输出（VOUT/OUT/VBUS/SW），也没有器件标了输出能力`,
       [
         { file: graph.file, line: net.line, text: `网络 ${net.name}（${voltageOf(net.name) ?? '?'}V）` },
-        ...net.pins.slice(0, 3).map((p) => ({ file: graph.file, line: p.line, text: p.raw })),
+        ...net.pins.slice(0, 3).map((p) => pinEvidence(graph, p, p.raw)),
       ],
       `确认 ${loads.join('、')} 的供电从哪里来；若由另一张图页供电，可以在本页加一个跨页端口`,
       '跨页供电、或用连接器引脚名与 VOUT 无关时，会误报。看引脚名是否真的没有源',

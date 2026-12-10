@@ -87,11 +87,18 @@ export function buildPageGraphV2(project, page, { rotationSign = 1 } = {}) {
     else if (r.type === 'WIRE') wires.push({ id: r.raw[1], points: r.raw[2] ?? [], line: r.line });
   }
 
+  // v2 没有独立文件：一个文档就是一段解码后的 JSONL。
+  // 证据里的「行号」指这段文本的行号，file 写成「文件#文档 uuid」，方便人回去查。
+  const graphFile = `${project.path}#${page.uuid}`;
+
   const attrsOf = new Map();
+  const attrSrcOf = new Map();
   for (const a of attrs) {
     if (!a.parent) continue;
     if (!attrsOf.has(a.parent)) attrsOf.set(a.parent, {});
     attrsOf.get(a.parent)[a.key] = a.value;
+    if (!attrSrcOf.has(a.parent)) attrSrcOf.set(a.parent, {});
+    attrSrcOf.get(a.parent)[a.key] = { file: graphFile, line: a.line };
   }
 
   const components = [];
@@ -114,6 +121,13 @@ export function buildPageGraphV2(project, page, { rotationSign = 1 } = {}) {
     const parttype = device?.title || devAttrs.Name || a.Name || '';
     const merged = { ...devAttrs, ...a };
     if (parttype) merged.Name = parttype;
+    // 属性来源：图页 ATTR 行的行号（DEVICE 库里的属性在 SQLite 表里，没有文本行号）
+    const attrLines = {};
+    const attrFiles = {};
+    for (const [key, src] of Object.entries(attrSrcOf.get(c.id) ?? {})) {
+      attrLines[key] = src.line;
+      attrFiles[key] = src.file;
+    }
 
     // 没有位号的当作电源符号 / 图框，只用来给网络起名
     if (!designator) {
@@ -131,7 +145,8 @@ export function buildPageGraphV2(project, page, { rotationSign = 1 } = {}) {
       inBom: String(merged['Add into BOM'] ?? 'yes').toLowerCase() !== 'no',
       toPcb: true,
       attrs: merged,
-      attrLines: {},
+      attrLines,
+      attrFiles,
       line: c.line ?? 0,
       nets: [],
       x: c.x,
@@ -254,7 +269,7 @@ export function buildPageGraphV2(project, page, { rotationSign = 1 } = {}) {
   }
 
   return {
-    file: `${project.path}#${page.uuid}`,
+    file: graphFile,
     pageTitle: page.title,
     pageUuid: page.uuid,
     schematicUuid: null,

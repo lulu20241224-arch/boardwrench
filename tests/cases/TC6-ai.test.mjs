@@ -34,7 +34,7 @@ const findings = () => [
   {
     checkId: 'CH-11',
     severity: 'error',
-    title: '悬空与单引脚网络',
+    title: '悬空网络与单引脚连接',
     subject: '器件 CN2 完全未连接',
     reason: '该器件本页没有任何网络连接',
     evidence: [{ file: 'sch/a/P1.esch2', line: 129, text: '器件 CN2（2.54mm 7P）' }],
@@ -44,7 +44,7 @@ const findings = () => [
   {
     checkId: 'CH-11',
     severity: 'warn',
-    title: '悬空与单引脚网络',
+    title: '悬空网络与单引脚连接',
     subject: '网络 TXD 只连了 1 个引脚',
     reason: '只连到 U1-2',
     evidence: [{ file: 'sch/a/P1.esch2', line: 448, text: '网络 TXD' }],

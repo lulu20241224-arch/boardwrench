@@ -420,18 +420,24 @@ function renderResult(d, id) {
   const warns = d.findings.filter((f) => f.severity === 'warn').length;
   const time = new Date().toTimeString().slice(0, 5);
 
+  const pages = d.pages.map((p) => p.label || '').filter(Boolean);
+  const cov = d.coverage || { evaluated: d.summary.evaluated, notEvaluated: d.summary.notEvaluated };
   const node = el('<section class="res">'
     + '<header><span class="rname">' + esc(d.project) + '</span>'
-    + '<span class="rmeta">' + d.pages.length + ' 页 · ' + d.totalComponents + ' 器件 · ' + d.totalNets + ' 网络</span>'
+    + '<span class="rmeta" title="' + esc(pages.join(' / ')) + '">' + d.pages.length + ' 页 · ' + d.totalComponents + ' 器件 · ' + d.totalNets + ' 网络</span>'
     + (errs ? '<span class="badge err">' + errs + ' 必须修</span>' : '')
     + (warns ? '<span class="badge warn">' + warns + ' 需确认</span>' : '')
-    + (!errs && !warns ? '<span class="badge ok">没有发现问题</span>' : '')
+    + (!errs && !warns && cov.notEvaluated > 0 ? '<span class="badge grey">有未判定项，待补数据</span>' : '')
+    + (!errs && !warns && !cov.notEvaluated ? '<span class="badge ok">没有发现问题</span>' : '')
     + '<span class="rtime">' + time + '</span></header>'
-    + '<div class="body"><div class="summary">判定 <b>' + d.summary.evaluated + '</b> 项，未判定 <b>' + d.summary.notEvaluated + '</b> 项。'
+    + '<div class="body"><div class="summary">判定 <b>' + cov.evaluated + '</b> 项，未判定 <b>' + cov.notEvaluated + '</b> 项。'
+    + (cov.notEvaluated > 0 ? '<span style="color:var(--warn)">未判定是缺数据，不等于通过。</span>' : '')
+    + (d.bomPage ? '　BOM 已配到 <b>' + esc(d.bomPage) + '</b>' : (d.autoBoms && d.autoBoms.length ? '　发现 BOM 但未匹配到本页' : '　未找到 BOM，CH-01/CH-03 无法判定'))
     + (d.problems && d.problems.length ? '　解析提示：' + esc(d.problems.slice(0,2).map((x)=>x.message).join('；')) : '')
     + '</div><div class="cards"></div><div class="outputs"></div>'
     + '<div class="follow"><input placeholder="追问这个工程，例如：哪个最该先修？CN2 该怎么改？"><button class="ask">问</button><button class="arb">误报仲裁</button></div>'
     + '<div class="answers"></div></div></section>');
+  node.dataset.slug = d.reports ? d.reports.slug : '';
 
   // 卡片
   const cards = node.querySelector('.cards');
@@ -442,19 +448,26 @@ function renderResult(d, id) {
 
   // 输出文件
   const out = node.querySelector('.outputs');
-  if (d.reports) {
-    out.innerHTML = '<div class="t">输出文件</div>'
-      + frow('MD', d.reports.md)
-      + frow('HTML', d.reports.html);
+  const renderOutputs = (reports) => {
+    if (!reports) {
+      out.innerHTML = '<div class="t">输出文件</div><div class="errline">报告没能写到磁盘（检查一下 <code>--home</code> 目录权限）。</div>';
+      return;
+    }
+    node.dataset.slug = reports.slug || '';
+    out.innerHTML = '<div class="t">输出文件</div>' + frow('MD', reports.md) + frow('HTML', reports.html);
     out.querySelectorAll('button[data-open]').forEach((b) => {
-      b.onclick = () => window.open('/api/report?id=' + encodeURIComponent(id) + '&format=' + b.dataset.open, '_blank');
+      const slug = node.dataset.slug;
+      // 同时带 id：slug 只活在当前进程里，服务重启后还能退回按 id 重新生成。
+      const target = '/api/report?id=' + encodeURIComponent(id)
+        + (slug ? '&slug=' + encodeURIComponent(slug) : '')
+        + '&format=' + b.dataset.open;
+      b.onclick = () => window.open(target, '_blank');
     });
     out.querySelectorAll('button[data-copy]').forEach((b) => {
       b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast('路径已复制'); } catch { toast('复制失败，手动选一下'); } };
     });
-  } else {
-    out.innerHTML = '<div class="t">输出文件</div><div class="errline">报告没能写到磁盘（检查一下 <code>--home</code> 目录权限）。</div>';
-  }
+  };
+  renderOutputs(d.reports);
 
   // 追问
   const input = node.querySelector('.follow input');
@@ -506,7 +519,7 @@ function renderResult(d, id) {
             if (ev.type === 'arbitrate_start') text += '· ' + ev.subject + '：仲裁中\\n';
             else if (ev.type === 'arbitrate_done') text += '· ' + ev.subject + ' → ' + ev.verdict + '（' + ev.reason + '）\\n';
             else if (ev.type === 'arbitrate_rejected') text += '· ' + ev.subject + ' → 输出不合法，保持原样\\n';
-            else if (ev.type === 'done') { text += '完成：送审 ' + ev.stats.tried + ' 条，降级 ' + ev.stats.downgraded + ' 条，缓存 ' + ev.stats.cached + ' 条。\\n'; if (ev.findings) { cards.innerHTML = ''; for (const f of ev.findings) cards.appendChild(el(cardHtml(f))); } }
+            else if (ev.type === 'done') { text += '完成：送审 ' + ev.stats.tried + ' 条，降级 ' + ev.stats.downgraded + ' 条，缓存 ' + ev.stats.cached + ' 条。\\n'; if (ev.findings) { cards.innerHTML = ''; for (const f of ev.findings) cards.appendChild(el(cardHtml(f))); } if (ev.reports) renderOutputs(ev.reports); }
             else if (ev.type === 'error') text += '[出错] ' + ev.text;
             box.textContent = text;
           }
@@ -534,7 +547,7 @@ function cardHtml(f) {
   return '<div class="card ' + f.severity + '" data-file="' + esc(file) + '">'
     + '<h4>' + esc(f.subject) + '<span class="sev ' + f.severity + '">' + (SEV[f.severity] || f.severity) + '</span><span class="tag">' + esc(f.checkId) + '</span></h4>'
     + '<div class="why">' + esc(f.reason) + '</div>'
-    + '<div class="lbl">证据</div><pre>' + f.evidence.map((e) => esc(String(e.file).replace(/\\\\/g,'/')) + ':' + e.line + '  ' + esc(e.text)).join('\\n') + '</pre>'
+    + '<div class="lbl">证据</div><pre>' + f.evidence.map((e) => esc(String(e.file).replace(/\\\\/g,'/')) + (e.line ? ':' + e.line : '') + '  ' + esc(e.text)).join('\\n') + '</pre>'
     + (f.suggestion ? '<div class="lbl">下一步</div><div class="act">' + esc(f.suggestion) + '</div>' : '')
     + (f.possibleFalsePositive ? '<div class="lbl">可能的误报</div><div class="why">' + esc(f.possibleFalsePositive) + '</div>' : '')
     + ai + '</div>';
@@ -594,8 +607,14 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal
     $('#infoKv').innerHTML = [
       ['版本', env.version], ['模型', env.model || '未配置（只能跑检查，不能追问）'],
       ['模型来源', env.providerSource || '—'], ['工程根', env.root], ['登记表', env.home + '/projects.json'],
+      ['覆盖', (env.coverage ? env.coverage.implemented + '/' + env.coverage.total + ' 条检查已实现' : '—')],
+      ['隐私', env.privacy || '不调用模型'],
     ].map(([k, v]) => '<div><b>' + k + '</b><span>' + esc(v) + '</span></div>').join('');
-    $('#checks').innerHTML = env.checks.map((c) => c.id + '  ' + c.title).join('<br>');
+    $('#checks').innerHTML = env.checks.map((c) => c.id + '  ' + c.title).join('<br>')
+      + (env.unimplemented && env.unimplemented.length
+        ? '<div style="margin-top:8px;color:var(--fg3)">未实现（沉默不代表没问题）：</div>'
+          + env.unimplemented.map((c) => c.id + '  ' + c.title).join('<br>')
+        : '');
   } catch {}
   await loadProjects();
   let last = null;

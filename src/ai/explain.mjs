@@ -39,20 +39,21 @@ export async function answerQuestion({ provider, question, result, graphs = [], 
     return '未配置模型，无法回答自由提问。可以做的是：跑检查（`check`）、看报告里的判据与证据。';
   }
 
-  const graph = graphs[0];
+  // 多图页工程要带上每一页的摘要；只给第一页会让模型看不到其他页的连接关系。
   const context = [
-    graph ? summarizeGraph(graph) : '',
-    result.findings.length > 0 && graph ? expandRelated(graph, result.findings[0]) : '',
+    ...graphs.slice(0, 4).map((g) => summarizeGraph(g)),
+    graphs.length > 4 ? `（还有 ${graphs.length - 4} 页未展开）` : '',
+    result.findings.length > 0 && graphs[0] ? expandRelated(graphs[0], result.findings[0]) : '',
   ]
     .filter(Boolean)
-    .join('\n');
+    .join('\n\n');
 
   const messages = [
     { role: 'system', content: SYSTEM },
     { role: 'system', content: `本次检查（${result.inputs?.length ?? 0} 页，判定 ${result.summary?.evaluated ?? 0} 项，未判定 ${result.summary?.notEvaluated ?? 0} 项）：\n${findingsDigest(result.findings)}` },
     { role: 'system', content: `工程上下文：\n${context}` },
     ...history.slice(-6).map((h) => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.content).slice(0, 2000) })),
-    { role: 'user', content: question },
+    { role: 'user', content: String(question).slice(0, 4000) },
   ];
 
   return chatStream({ provider, messages, onDelta, fetchImpl, timeoutMs: 90_000 });

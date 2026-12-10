@@ -12,8 +12,18 @@ export function parseValue(text) {
   const s = String(text).trim().replace(/\s+/g, '');
   if (!s) return null;
 
+  // 4R7 / 1R0：R 当小数点（IPC 常见写法，BOM 与原理图常不一致）
+  let m = s.match(/^(\d+)[Rr](\d+)(F|H|R|Ω)?$/);
+  if (m) {
+    const num = Number(`${m[1]}.${m[2]}`);
+    const suffix = m[3];
+    if (suffix === 'H') return { kind: 'inductance', value: num };
+    if (suffix === 'F') return { kind: 'capacitance', value: num };
+    return { kind: 'resistance', value: num };
+  }
+
   // 4n7 / 2u2 / 4k7：字母当小数点。k/M 是电阻，p/n/u 是电容（后面接 H 则是电感）
-  let m = s.match(/^(\d+)([pnuµmkKM])(\d+)(F|H|R|Ω)?$/);
+  m = s.match(/^(\d+)([pnuµmkKM])(\d+)(F|H|R|Ω)?$/);
   if (m) {
     const mult = MULT[m[2]];
     const num = Number(`${m[1]}.${m[3]}`);
@@ -30,6 +40,10 @@ export function parseValue(text) {
     const mult = m[2] ? MULT[m[2]] : 1;
     return { kind: m[3] === 'F' ? 'capacitance' : 'inductance', value: Number(m[1]) * mult };
   }
+
+  // 100u / 10n / 2p：省略 F 的电容写法（BOM 里常见）
+  m = s.match(/^(\d+(?:\.\d+)?)([pnuµ])$/);
+  if (m) return { kind: 'capacitance', value: Number(m[1]) * MULT[m[2]] };
 
   // 10K / 4.7k / 1M / 4700 / 0R（K/M 单独出现按电阻）
   m = s.match(/^(\d+(?:\.\d+)?)([kKmM]?)(?:R|Ω|OHM|OHMS)?$/i);

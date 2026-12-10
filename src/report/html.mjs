@@ -1,5 +1,7 @@
 // 单文件 HTML 报告：内联 CSS，无外链，双击就开，可直接截图。
 import { SEV_LABEL, relPath } from './markdown.mjs';
+import { statusOf, coverageOf, summarizeResults } from './status.mjs';
+import { coverageReport } from '../checks/catalog.mjs';
 
 const esc = (s) =>
   String(s ?? '')
@@ -37,6 +39,7 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
 th{color:var(--muted);font-weight:500;font-size:12.5px}
 td.num{font-variant-numeric:tabular-nums}
 .pass{color:var(--ok)}
+.muted{color:var(--muted)}
 footer{margin-top:44px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
 `;
 
@@ -66,11 +69,15 @@ export function renderHtml(ctx) {
   const { generatedAt, version, inputs, summary, results, findings } = ctx;
   const errs = findings.filter((f) => f.severity === 'error').length;
   const warns = findings.filter((f) => f.severity === 'warn').length;
+  const coverage = coverageOf(results);
+  const catalog = coverageReport(results);
+  const tally = summarizeResults(results);
 
   const rows = results
-    .map(
-      (r) => `<tr><td>${esc(r.meta.id)}</td><td>${esc(r.meta.title)}</td><td class="num">${r.stats.evaluated}</td><td class="num">${r.stats.notEvaluated}</td><td class="${r.findings.length === 0 ? 'pass' : ''}">${r.findings.length === 0 ? '通过' : `${r.findings.length} 条`}</td></tr>`,
-    )
+    .map((r) => {
+      const s = statusOf(r);
+      return `<tr><td>${esc(r.meta.id)}</td><td>${esc(r.meta.title)}</td><td class="num">${r.stats.evaluated}</td><td class="num">${r.stats.notEvaluated}</td><td class="${s.key === 'pass' ? 'pass' : s.key === 'issues' ? '' : 'muted'}">${esc(s.label)}</td></tr>`;
+    })
     .join('\n');
 
   return `<!doctype html>
@@ -82,13 +89,17 @@ export function renderHtml(ctx) {
 <h1>板手 BoardWrench 检查报告</h1>
 <p class="meta">生成于 ${esc(generatedAt)} · 工具版本 ${esc(version)}</p>
 <p class="meta">输入：${inputs.map((i) => `<code>${esc(relPath(i.file))}</code> ${i.components} 器件 / ${i.nets} 网络`).join('　')}</p>
+${ctx.bomFile ? `<p class="meta">BOM：<code>${esc(relPath(ctx.bomFile))}</code>${ctx.bomPage ? `（匹配到「${esc(ctx.bomPage)}」）` : ''}</p>` : ''}
+<p class="meta">检查覆盖：${catalog.implemented.length}/${catalog.total} 条已实现 · 本轮 ${coverage.evaluated} 项有结论 · ${coverage.notEvaluated} 项未判定</p>
+<p class="meta">各检查状态：通过 ${tally.pass} · 部分未判定 ${tally.partial} · 未判定 ${tally.unknown} · 不适用 ${tally.na} · 有问题 ${tally.issues}</p>
 
 <div class="chips">
   ${errs > 0 ? `<span class="chip err"><b>${errs}</b> 条必须修</span>` : '<span class="chip ok">没有必须修的问题</span>'}
   ${warns > 0 ? `<span class="chip warn"><b>${warns}</b> 条需要确认</span>` : ''}
   <span class="chip"><b>${summary.evaluated}</b> 项判定</span>
-  <span class="chip"><b>${summary.notEvaluated}</b> 项缺参数</span>
+  <span class="chip ${coverage.notEvaluated > 0 ? 'warn' : ''}"><b>${summary.notEvaluated}</b> 项未判定（缺数据，不等于通过）</span>
 </div>
+${coverage.notEvaluated > 0 ? `<p class="meta">注意：未判定项占 ${(100 - coverage.ratio * 100).toFixed(0)}%，它们没有结论。补齐方式见 <code>docs/constraints.md</code>。</p>` : ''}
 
 <h2>逐条问题</h2>
 ${findingsHtml(findings)}
@@ -100,9 +111,13 @@ ${findingsHtml(findings)}
 ${rows}
 </tbody></table>
 
+${catalog.missing.length > 0 ? `<h2>未实现的检查</h2>
+<p class="meta">本轮只跑了 ${catalog.implemented.length}/${catalog.total} 条。下面这些没有运行，它们的沉默不代表没问题：</p>
+<ul>${catalog.missing.map((c) => `<li>${esc(c.id)} ${esc(c.name)}<span class="tag">清单状态 ${esc(c.status)}</span></li>`).join('')}</ul>` : ''}
+
 <footer>
-本报告只覆盖已实现的 4 条检查（CH-00 网表自洽、CH-11 悬空与单引脚网络、CH-06 电源树断链、CH-07 耐压降额）。未列出的问题不代表不存在。<br>
-参数来自网表自带的立创器件属性；拿不到参数的项标为「未判定」，不做推测。
+本报告只覆盖已实现的 ${catalog.implemented.length}/${catalog.total} 条检查（${catalog.implementedIds.map(esc).join('、')}）。未实现的 ${catalog.missingIds.map(esc).join('、') || '无'} 没有运行。<br>
+参数来自网表自带的立创器件属性与本地约束库；拿不到参数的项标为「未判定」，不做推测。
 </footer>
 </div></body></html>
 `;

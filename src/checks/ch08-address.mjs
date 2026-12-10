@@ -3,6 +3,7 @@
 //      同型号多颗可配置地址的，只报 info（需要人确认地址脚接法）。
 // SPI：一条 CS 网络上挂了 3 个以上引脚（排除上拉电阻）时报警。
 import { readFileSync } from 'node:fs';
+import { pinEvidence } from '../util/evidence.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -145,7 +146,7 @@ export function run(graph) {
         `${devices.map((c) => c.designator).join('、')} 共用一条片选，同一时刻只能选中一个，其余会被同时拉低`,
         [
           { file: graph.file, line: net.line, text: `网络 ${net.name}` },
-          ...net.pins.slice(0, 3).map((p) => ({ file: graph.file, line: p.line, text: p.raw })),
+          ...net.pins.slice(0, 3).map((p) => pinEvidence(graph, p, p.raw)),
         ],
         '给每个从机独立的片选，或确认这里确实用的是菊花链',
         '若网络名里带 CS 但不是片选（例如 CS 是电流采样），会误报',

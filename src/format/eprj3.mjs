@@ -10,7 +10,7 @@
 //   - client 不恒为十六进制（`...#api-source`、`folder-recover` 都出现过），按字符串比
 //   - .eprj3 清单文件是 {profile:{...}} 的普通 JSON，不是记录流
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, extname, basename } from 'node:path';
+import { join, extname, basename, relative, sep } from 'node:path';
 
 // 记录流文件的扩展名。`.eprj3` 是清单，故意不在列。
 export const STREAM_EXTS = new Set(['.esch2', '.epcb2', '.epan2', '.ecfg', '.esym', '.efoo', '.edev', '.eblob', '.evar', '.epru']);
@@ -98,6 +98,7 @@ export function parseRecords(text, file = '<memory>') {
       ticket,
       client: current.client,
       data: inner,
+      file,
       line: lineNo,
     });
   }
@@ -155,12 +156,20 @@ export function readProject(dir) {
   /** 取某类文档 */
   const byType = (type) => list.filter((d) => d.docType === type);
 
+  /** 证据用的易于阅读的相对路径（Windows 反斜杠统一成正斜杠） */
+  const relPathOf = (file) => {
+    if (!file) return '';
+    const rel = relative(dir, file);
+    return (rel.startsWith('..') ? file : rel).split(sep).join('/');
+  };
+
   return {
     dir,
     projectName: null,
     files,
     docs: list,
     byType,
+    relPathOf,
     problems,
     /** 文档里所有记录（已合并） */
     recordsOf(doc) {
@@ -169,6 +178,13 @@ export function readProject(dir) {
     /** 文档里的 META */
     metaOf(doc) {
       for (const rec of doc.records.values()) if (rec.type === 'META') return rec.data;
+      return null;
+    },
+    /** 文档里的 META 记录（带文件与行号），器件属性都在这一行的 attributes 里 */
+    metaRecordOf(doc) {
+      for (const rec of doc.records.values()) {
+        if (rec.type === 'META') return { data: rec.data, file: relPathOf(rec.file), line: rec.line };
+      }
       return null;
     },
     /** 同 id 的属性表：{ parentId: { key: value } } */
@@ -180,6 +196,18 @@ export function readProject(dir) {
         if (!pid) continue;
         if (!map.has(pid)) map.set(pid, {});
         map.get(pid)[rec.data.key] = rec.data.value;
+      }
+      return map;
+    },
+    /** 属性的来源（文件 + 行号），给报告证据用。缺来源就不填，渲染时不会出现 undefined */
+    attrSourcesByParent(doc) {
+      const map = new Map();
+      for (const rec of doc.records.values()) {
+        if (rec.type !== 'ATTR' || !rec.data) continue;
+        const pid = rec.data.parentId;
+        if (!pid) continue;
+        if (!map.has(pid)) map.set(pid, {});
+        map.get(pid)[rec.data.key] = { file: relPathOf(rec.file), line: rec.line };
       }
       return map;
     },

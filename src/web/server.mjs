@@ -6,9 +6,11 @@ import { join, resolve, relative, sep, basename, dirname } from 'node:path';
 import { homedir } from 'node:os';
 
 import { analyzeProject } from '../cli/main.mjs';
-import { analyzeTarget, detectKind } from '../analysis/target.mjs';
+import { analyzeTarget, detectKind, findBomFiles, readBomFiles } from '../analysis/target.mjs';
 import { inspectEprj2 } from '../format/eprj2.mjs';
 import { checks } from '../checks/index.mjs';
+import { checkCatalog, coverageReport } from '../checks/catalog.mjs';
+import { coverageOf, statusOf } from '../report/status.mjs';
 import { resolveProvider } from '../ai/config.mjs';
 import { arbitrate } from '../ai/arbitrate.mjs';
 import { answerQuestion } from '../ai/explain.mjs';
@@ -191,6 +193,28 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
   const homeDir = home ? resolve(home) : join(process.cwd(), '.boardwrench');
   const ai = provider === undefined ? resolveProvider() : provider;
 
+  // 本地服务只该被本机页面访问。校验 Host/Origin 是防 DNS rebinding 的最低成本手段：
+  // 恶意网页把自己的域名解析到 127.0.0.1 后，浏览器仍会带 Origin。
+  const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+  const hostnameOf = (host) => String(host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
+  const checkOrigin = (req) => {
+    const host = String(req.headers.host ?? '');
+    if (host && !LOCAL_HOSTS.has(hostnameOf(host))) return `拒绝访问：Host 不是本机地址（${host}）`;
+    const origin = req.headers.origin;
+    if (origin && req.method !== 'GET') {
+      try {
+        const u = new URL(origin);
+        if (!LOCAL_HOSTS.has(u.hostname.toLowerCase())) return `拒绝访问：跨站请求来源 ${origin}`;
+      } catch {
+        return `拒绝访问：Origin 不合法（${origin}）`;
+      }
+    }
+    return null;
+  };
+
+  // 内存里的报告索引：/api/report 直接吐刚写的那份，不再重跑一遍分析。
+  const reportIndex = new Map();
+
   const store = loadStore(homeDir);
   const persist = () => saveStore(homeDir, store);
 
@@ -262,25 +286,52 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     return abs;
   };
 
-  /** 报告落盘到 <home>/reports/<slug>/，返回路径 */
+  /** 报告落盘到 <home>/reports/<slug>/，返回路径。slug 用于后续直接取回同一份报告。 */
   const writeReports = (ctx, projectName) => {
     const slug = `${String(projectName).replace(/[^\w\u4e00-\u9fa5-]+/g, '-')}-${createHash('sha1').update(ctx.pages?.[0]?.file ?? projectName).digest('hex').slice(0, 6)}`;
     const dir = join(homeDir, 'reports', slug);
     try {
       mkdirSync(dir, { recursive: true });
       const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
-      const payload = { generatedAt, version: VERSION, inputs: ctx.inputs, results: ctx.results, findings: ctx.findings, summary: ctx.summary };
+      const payload = {
+        generatedAt,
+        version: VERSION,
+        inputs: ctx.inputs,
+        results: ctx.results,
+        findings: ctx.findings,
+        summary: ctx.summary,
+        bomFile: ctx.bom?.file ?? null,
+        bomPage: ctx.bomPage ?? null,
+      };
       const mdPath = join(dir, 'REPORT.md');
       const htmlPath = join(dir, 'REPORT.html');
       writeFileSync(mdPath, renderMarkdown(payload), 'utf8');
       writeFileSync(htmlPath, renderHtml(payload), 'utf8');
-      return { dir, md: mdPath, html: htmlPath };
+      reportIndex.set(slug, { mdPath, htmlPath });
+      return { slug, dir, md: mdPath, html: htmlPath };
     } catch {
       return null;
     }
   };
 
+  /** 统一的「分析一个目录」入口：自动带上目录里现成的 BOM，保证界面与 CLI 同结论。 */
+  const analyzeDir = async (abs) => {
+    const kind = detectKind(abs).kind;
+    const boms = readBomFiles(findBomFiles(abs));
+    const ctx = kind === 'eprj3' ? analyzeProject(abs, { boms }) : await analyzeTarget(abs, { boms });
+    return { kind, ctx, boms };
+  };
+
   const handler = async (req, res) => {
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader('x-frame-options', 'DENY');
+    res.setHeader('referrer-policy', 'no-referrer');
+    const denied = checkOrigin(req);
+    if (denied) {
+      json(res, 403, { error: denied });
+      return;
+    }
+
     const url = new URL(req.url, 'http://127.0.0.1');
     const p = url.pathname;
 
@@ -291,6 +342,8 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     }
 
     if (req.method === 'GET' && p === '/api/env') {
+      const catalog = checkCatalog();
+      const implemented = new Set(checks.map((c) => c.meta.id));
       json(res, 200, {
         version: VERSION,
         model: ai ? ai.label : null,
@@ -298,6 +351,9 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         root: rootAbs,
         home: homeDir,
         checks: checks.map((c) => ({ id: c.meta.id, title: c.meta.title })),
+        unimplemented: catalog.filter((c) => !implemented.has(c.id)).map((c) => ({ id: c.id, title: c.name, status: c.status })),
+        coverage: { implemented: implemented.size, total: catalog.length },
+        privacy: ai ? '追问与误报仲裁会把器件/网络摘要发送到模型服务' : null,
       });
       return;
     }
@@ -386,18 +442,24 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     if (req.method === 'POST' && p === '/api/check') {
       const body = await readBody(req);
       const abs = resolveProject(body.id ?? body.path);
-      const kind = detectKind(abs).kind;
-      const ctx = kind === 'eprj3' ? analyzeProject(abs) : await analyzeTarget(abs);
+      const { kind, ctx, boms } = await analyzeDir(abs);
       const projectName = manifestOf(abs) || basename(abs);
       const reports = writeReports(ctx, projectName);
+      const results = ctx.results ?? [];
       json(res, 200, {
         project: projectName,
         reports,
-        pages: ctx.pages.map((x) => ({ label: x.label, components: x.components, nets: x.nets })),
+        pages: ctx.pages.map((x) => ({ label: x.label, components: x.components, nets: x.nets, bomMatched: Boolean(x.bomMatched), coverage: coverageOf(x.results ?? []) })),
         totalComponents: ctx.pages.reduce((n, x) => n + x.components, 0),
         totalNets: ctx.pages.reduce((n, x) => n + x.nets, 0),
         findings: ctx.findings,
         summary: ctx.summary,
+        statuses: results.map((r) => ({ id: r.meta.id, status: statusOf(r).key, label: statusOf(r).label })),
+        coverage: coverageOf(results),
+        catalog: coverageReport(results),
+        bomFile: ctx.bom?.file ?? null,
+        bomPage: ctx.bomPage ?? null,
+        autoBoms: boms.map((b) => b.file),
         problems: ctx.project?.problems ?? (ctx.graphs ?? []).flatMap((g) => g.problems ?? []),
         skipped: ctx.skipped ?? [],
         format: kind,
@@ -409,7 +471,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     if (req.method === 'POST' && p === '/api/chat') {
       const body = await readBody(req);
       const abs = resolveProject(body.id ?? body.path);
-      const ctx = detectKind(abs).kind === 'eprj3' ? analyzeProject(abs) : await analyzeTarget(abs);
+      const { ctx } = await analyzeDir(abs);
       const send = sse(res);
       send({ type: 'status', text: `已读取 ${ctx.pages.length} 页` });
       try {
@@ -433,7 +495,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     if (req.method === 'POST' && p === '/api/arbitrate') {
       const body = await readBody(req);
       const abs = resolveProject(body.id ?? body.path);
-      const ctx = detectKind(abs).kind === 'eprj3' ? analyzeProject(abs) : await analyzeTarget(abs);
+      const { ctx } = await analyzeDir(abs);
       const send = sse(res);
       try {
         const { findings, stats } = await arbitrate(ctx.findings, {
@@ -443,7 +505,12 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
           fetchImpl: fetchImpl ?? fetch,
           onEvent: (ev) => send(ev),
         });
-        send({ type: 'done', stats, findings });
+        // 仲裁后必须重写报告：磁盘上的报告要和界面看到的一致，
+        // 否则用户打开 REPORT.md 仍是降级前的结论。
+        ctx.findings = findings;
+        ctx.aiStats = stats;
+        const reports = writeReports(ctx, manifestOf(abs) || basename(abs));
+        send({ type: 'done', stats, findings, reports });
       } catch (e) {
         send({ type: 'error', text: String(e).slice(0, 300) });
       }
@@ -452,11 +519,24 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     }
 
     if (req.method === 'GET' && p === '/api/report') {
-      const abs = resolveProject(url.searchParams.get('id'));
       const format = url.searchParams.get('format') === 'md' ? 'md' : 'html';
-      const ctx = detectKind(abs).kind === 'eprj3' ? analyzeProject(abs) : await analyzeTarget(abs);
-      const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
-      const payload = { generatedAt, version: VERSION, inputs: ctx.inputs, results: ctx.results, findings: ctx.findings, summary: ctx.summary };
+      // 优先吐刚写好的那一份（不重跑分析）；没带 slug 时保持旧行为。
+      const slug = url.searchParams.get('slug');
+      if (slug && reportIndex.has(slug)) {
+        const entry = reportIndex.get(slug);
+        const file = format === 'md' ? entry.mdPath : entry.htmlPath;
+        try {
+          const body = readFileSync(file, 'utf8');
+          res.writeHead(200, { 'content-type': format === 'md' ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8' });
+          res.end(body);
+          return;
+        } catch {
+          // 文件被删了就走重新分析
+        }
+      }
+      const abs = resolveProject(url.searchParams.get('id'));
+      const { ctx } = await analyzeDir(abs);
+      const payload = { generatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19), version: VERSION, inputs: ctx.inputs, results: ctx.results, findings: ctx.findings, summary: ctx.summary, bomFile: ctx.bom?.file ?? null, bomPage: ctx.bomPage ?? null };
       const body = format === 'md' ? renderMarkdown(payload) : renderHtml(payload);
       res.writeHead(200, { 'content-type': format === 'md' ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8' });
       res.end(body);

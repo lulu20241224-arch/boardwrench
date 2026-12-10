@@ -1,5 +1,7 @@
 // CH-00 网表自洽：这一条给其他检查兜底。
 // 数据本身有问题时，任何结论都不可信，所以先报数据问题。
+import { pinEvidence } from '../util/evidence.mjs';
+
 export const meta = {
   id: 'CH-00',
   title: '网表自洽',
@@ -57,7 +59,7 @@ export function run(graph) {
           'error',
           `网络 ${net.name} 有无法解析的引脚行`,
           '引脚行不符合 `位号-引脚 符号-引脚名 类型` 的格式',
-          [{ file: graph.file, line: pin.line, text: pin.raw }],
+          [pinEvidence(graph, pin, pin.raw)],
           '检查导出格式；若符号名里含空格，需要改解析规则',
         );
         continue;
@@ -67,7 +69,7 @@ export function run(graph) {
           'error',
           `网络 ${net.name} 引用了不存在的位号 ${pin.ref}`,
           '网络块里的引脚指向了器件块中不存在的位号',
-          [{ file: graph.file, line: pin.line, text: pin.raw }],
+          [pinEvidence(graph, pin, pin.raw)],
           '重新导出；若持续存在，说明网表已损坏',
         );
       }
@@ -76,7 +78,7 @@ export function run(graph) {
           'warn',
           `网络 ${net.name} 的引脚号为空`,
           `引脚行中位号 ${pin.ref} 后面没有引脚号`,
-          [{ file: graph.file, line: pin.line, text: pin.raw }],
+          [pinEvidence(graph, pin, pin.raw)],
           '检查符号定义里的引脚编号是否缺失',
         );
       }

@@ -38,7 +38,12 @@ function readCache(dir, key) {
   const file = join(dir, `${key}.json`);
   if (!existsSync(file)) return null;
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
+    const cached = JSON.parse(readFileSync(file, 'utf8'));
+    // 缓存目录用户可写：读回来也必须过同一套 schema，
+    // 否则往缓存里放一条 {"verdict":"likely_false"} 就能静默降级真问题。
+    if (!cached || !VERDICTS.has(cached.verdict)) return null;
+    if (typeof cached.reason !== 'string' || cached.reason.trim() === '') return null;
+    return { ...cached, evidence: Array.isArray(cached.evidence) ? cached.evidence.slice(0, 4).map(String) : [], fromCache: true };
   } catch {
     return null;
   }
@@ -76,15 +81,21 @@ export async function arbitrate(findings, { graphs = [], provider, limit = 5, ca
     if (!file) return graphs[0] ?? null;
     return graphs.find((g) => String(g.file).replace(/\\/g, '/') === file) ?? graphs[0] ?? null;
   };
-  const targets = findings.filter((f) => f.severity !== 'info').slice(0, limit);
+  const targets = findings
+    .map((f, index) => ({ finding: f, index }))
+    .filter(({ finding }) => finding.severity !== 'info')
+    .slice(0, limit);
   let downgraded = 0;
   let rejected = 0;
   let cached = 0;
+  const tokens = { prompt: 0, completion: 0, total: 0 };
 
   const out = findings.map((f) => ({ ...f }));
 
-  for (const target of targets) {
-    const live = out.find((f) => f === target || (f.checkId === target.checkId && f.subject === target.subject));
+  for (const { finding: target, index } of targets) {
+    // 按索引取副本：同一页/不同页可能出现完全相同的 checkId + subject，
+    // 按字段匹配会把仲裁结果写到另一条告警上。
+    const live = out[index];
     if (!live) continue;
 
     const graph = findGraph(live);
@@ -145,6 +156,7 @@ export async function arbitrate(findings, { graphs = [], provider, limit = 5, ca
         });
         const parsed = JSON.parse(res.text);
         if (!VERDICTS.has(parsed.verdict)) throw new Error(`verdict 非法：${parsed.verdict}`);
+        if (typeof parsed.reason !== 'string' || parsed.reason.trim() === '') throw new Error('reason 为空');
         verdict = {
           verdict: parsed.verdict,
           reason: String(parsed.reason ?? '').slice(0, 200),
@@ -152,6 +164,11 @@ export async function arbitrate(findings, { graphs = [], provider, limit = 5, ca
           model: res.model,
           at: new Date().toISOString(),
         };
+        if (res.usage) {
+          tokens.prompt += res.usage.prompt_tokens ?? 0;
+          tokens.completion += res.usage.completion_tokens ?? 0;
+          tokens.total += res.usage.total_tokens ?? 0;
+        }
         writeCache(cacheDir, key, verdict);
       } catch (e) {
         rejected += 1;
@@ -178,6 +195,7 @@ export async function arbitrate(findings, { graphs = [], provider, limit = 5, ca
       rejected,
       cached,
       skipped: findings.length - targets.length,
+      tokens,
       model: provider.label ?? provider.model,
     },
   };

@@ -17,7 +17,7 @@ const port = Number(get('--port', 4173));
 const noAi = args.includes('--no-ai');
 const provider = noAi ? null : resolveProvider();
 
-const { port: actual } = await startServer({ root, port, home: home ? resolve(home) : null });
+const { port: actual } = await startServer({ root, port, home: home ? resolve(home) : null, provider });
 
 process.stdout.write(`板手 BoardWrench\n`);
 process.stdout.write(`  界面   http://127.0.0.1:${actual}\n`);

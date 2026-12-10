@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['22', '24']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      # 零运行时依赖，不装任何包；Node 里直接跑
+      - name: 单元测试（不需要客户端/网络/API Key）
+        run: npm test
+      - name: 演示链冒烟（退出码、报告、--json、doctor）
+        run: node tools/ci-smoke.mjs
+      - name: Windows 上 fixture 脚本不再用 bash 语法
+        run: npm run demo:fixtures
+      - name: 可发布性（private / files / bin）
+        run: npm pack --dry-run

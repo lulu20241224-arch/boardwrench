@@ -13,8 +13,11 @@ import { resolveProvider } from '../ai/config.mjs';
 import { arbitrate } from '../ai/arbitrate.mjs';
 import { buildGraph } from '../graph/build.mjs';
 import { runAll } from '../checks/index.mjs';
+import { coverageReport } from '../checks/catalog.mjs';
+import { runDoctor } from './doctor.mjs';
 import { renderMarkdown } from '../report/markdown.mjs';
 import { renderHtml } from '../report/html.mjs';
+import { statusOf, coverageOf, exitCodeFor } from '../report/status.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const VERSION = (() => {
@@ -31,6 +34,7 @@ const HELP = `板手 BoardWrench v${VERSION}
   boardwrench check <网表文件...> [--bom <文件>] [--ai] [--out <目录>] [--json]
   boardwrench check --project <工程目录>  [--bom <文件>] [--ai] [--out <目录>] [--json]
   boardwrench inspect <文件或目录>
+  boardwrench doctor
   boardwrench --help
   boardwrench --version
 
@@ -40,6 +44,7 @@ const HELP = `板手 BoardWrench v${VERSION}
     · --project 指向 .eprj3 文件夹：直接解析记录流，不需要客户端
     · --project 指向装着 .eprj2 / .eprj 的目录：读 SQLite 里的 v2 格式
   inspect 只做诊断：报告每个工程文件里有没有设计数据、能不能分析
+  doctor  环境自检：Node、node:sqlite、模型、已实现检查、下一步命令
 
 选项
   --project <目录>  .eprj3 工程文件夹，直接解析（免导出）
@@ -103,7 +108,7 @@ export function analyze(files, ctx = {}) {
     const parsed = parseProtel2(text);
     const graph = buildGraph(parsed, file);
     const run = runAll(graph, ctx);
-    pages.push({ file, components: graph.components.length, nets: graph.nets.length, results: run.results });
+    pages.push({ file, label: basename(file), components: graph.components.length, nets: graph.nets.length, results: run.results });
     findings.push(...run.findings);
     for (const r of run.results) {
       evaluated += r.stats.evaluated;
@@ -116,10 +121,11 @@ export function analyze(files, ctx = {}) {
 
   return {
     pages,
-    inputs: pages.map(({ file, components, nets }) => ({ file, components, nets })),
+    inputs: pages.map(({ file, label, components, nets }) => ({ file, label, components, nets })),
     results: pages.flatMap((p) => p.results),
     findings,
     summary: { evaluated, notEvaluated },
+    bom: ctx.bom ?? null,
   };
 }
 
@@ -135,22 +141,28 @@ export function analyzeProject(dir, ctx = {}) {
     return { pages: [], inputs: [], results: [], findings: [], summary: { evaluated: 0, notEvaluated: 0 }, empty: true };
   }
 
-  // 一个 BOM 只可能属于其中一页。按位号重合度选最匹配的那页，
+  // 一个 BOM 只可能属于其中一页。按位号重合度选最匹配的（页, BOM）组合，
   // 其余页标为"未提供 BOM"，避免把别的页的位号报成缺失。
+  const boms = (ctx.boms ?? (ctx.bom ? [ctx.bom] : [])).filter(Boolean);
   let bomTarget = null;
-  if (ctx.bom && graphs.length > 1) {
-    const bomSet = new Set(indexByDesignator(ctx.bom).keys());
-    let best = -1;
-    for (const graph of graphs) {
-      const hit = graph.components.filter((c) => c.inBom && bomSet.has(c.designator)).length;
-      if (hit > best) {
-        best = hit;
-        bomTarget = graph;
+  let bomUsed = null;
+  if (boms.length > 0) {
+    let best = 0; // 匹配不到位号就当作没给 BOM：宁可「未判定」也不报满屏假缺失
+    for (const bom of boms) {
+      const bomSet = new Set(indexByDesignator(bom).keys());
+      for (const graph of graphs) {
+        const hit = graph.components.filter((c) => c.inBom && bomSet.has(c.designator)).length;
+        if (hit > best) {
+          best = hit;
+          bomTarget = graph;
+          bomUsed = bom;
+        }
       }
     }
-  } else if (ctx.bom) {
-    bomTarget = graphs[0];
   }
+  const labelOf = (graph) =>
+    graph.schematicName ? `${graph.schematicName} / ${graph.pageTitle || graph.pageUuid.slice(0, 8)}`
+      : graph.pageTitle || graph.pageUuid.slice(0, 8);
 
   const pages = [];
   const findings = [];
@@ -158,15 +170,16 @@ export function analyzeProject(dir, ctx = {}) {
   let notEvaluated = 0;
 
   for (const graph of graphs) {
-    const pageCtx = bomTarget === graph ? ctx : { ...ctx, bom: null };
+    const pageCtx = bomTarget === graph ? { ...ctx, bom: bomUsed } : { ...ctx, bom: null };
     const run = runAll(graph, pageCtx);
     pages.push({
       file: graph.file,
-      label: graph.pageTitle || graph.pageUuid.slice(0, 8),
+      label: labelOf(graph),
       components: graph.components.length,
       nets: graph.nets.length,
       results: run.results,
       bomMatched: bomTarget === graph,
+      pinCoverage: graph.pinCoverage,
     });
     findings.push(...run.findings);
     for (const r of run.results) {
@@ -180,31 +193,50 @@ export function analyzeProject(dir, ctx = {}) {
 
   return {
     pages,
-    inputs: pages.map(({ file, components, nets }) => ({ file, components, nets })),
+    inputs: pages.map(({ file, label, components, nets }) => ({ file, label, components, nets })),
     results: pages.flatMap((p) => p.results),
     findings,
     summary: { evaluated, notEvaluated },
     project,
     graphs,
-    bomPage: bomTarget ? bomTarget.pageTitle : null,
+    bom: bomUsed,
+    bomPage: bomTarget ? labelOf(bomTarget) : null,
   };
 }
 
+/** 终端对齐用：CJK 字符占两列，padEnd 按字符数算会歪。 */
+function widthOf(text) {
+  let w = 0;
+  for (const ch of String(text)) {
+    const c = ch.codePointAt(0);
+    w += (c >= 0x1100 && (c <= 0x115f || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe6f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x1f300 && c <= 0x1f64f) || (c >= 0x20000 && c <= 0x3fffd))) ? 2 : 1;
+  }
+  return w;
+}
+function pad(text, columns) {
+  const s = String(text);
+  return s + '　'.repeat(0) + ' '.repeat(Math.max(0, columns - widthOf(s)));
+}
+
 function consoleSummary(ctx) {
-  const { pages, findings, summary } = ctx;
+  const { pages, findings, results } = ctx;
   const comps = pages.reduce((n, i) => n + i.components, 0);
   const nets = pages.reduce((n, i) => n + i.nets, 0);
+  const coverage = coverageOf(results);
+  const catalog = coverageReport(results);
   const lines = [];
   lines.push(`板手 BoardWrench v${VERSION}`);
   lines.push(`已解析 ${pages.length} 页 · ${comps} 个器件实例 · ${nets} 个网络`);
   if (ctx.bom) lines.push(`BOM：${basename(ctx.bom.file)}（${ctx.bom.items.length} 行）`);
+  if (ctx.bomPage) lines.push(`BOM 匹配到图页：${ctx.bomPage}`);
+  lines.push(`检查覆盖：${catalog.implemented.length}/${catalog.total} 条已实现；本轮 ${coverage.evaluated} 项有结论，${coverage.notEvaluated} 项未判定`);
   const multi = pages.length > 1;
   for (const p of pages) {
-    if (multi) lines.push(`  ${p.label ?? basename(p.file)}（${p.components} 器件 / ${p.nets} 网络）`);
+    if (multi) lines.push(`  ${p.label ?? basename(p.file)}（${p.components} 器件 / ${p.nets} 网络）${p.bomMatched ? ' · 已配 BOM' : ''}`);
     for (const r of p.results) {
-      const n = r.findings.length;
+      const s = statusOf(r);
       const tail = r.stats.notEvaluated > 0 ? ` · 未判定 ${r.stats.notEvaluated} 项` : '';
-      lines.push(`    ${r.meta.id} ${r.meta.title.padEnd(10, '　')} ${n === 0 ? '通过' : `${n} 条问题`} · 判定 ${r.stats.evaluated} 项${tail}`);
+      lines.push(`    ${r.meta.id} ${pad(r.meta.title, 22)} ${pad(s.label, 10)} · 判定 ${r.stats.evaluated} 项${tail}`);
     }
   }
   if (ctx.skipped && ctx.skipped.length > 0) {
@@ -215,8 +247,15 @@ function consoleSummary(ctx) {
   if (lowCoverage.length > 0) {
     lines.push(`注意：${lowCoverage.map((p) => `${p.label} 引脚坐标覆盖率 ${(p.pinCoverage * 100).toFixed(0)}%`).join('；')}，几何还原不完整，结论按提示级处理`);
   }
+  if (catalog.missing.length > 0) {
+    lines.push(`未运行：${catalog.missing.map((c) => `${c.id} ${c.name}`).join('、')}（清单状态 ${catalog.missing.map((c) => c.status).join('/')}）`);
+  }
   if (findings.length === 0) {
-    lines.push(`结论：0 条问题，${summary.evaluated} 项判定通过，${summary.notEvaluated} 项因缺参数未判定`);
+    lines.push(
+      coverage.notEvaluated > 0
+        ? `结论：0 条问题，但 ${coverage.notEvaluated} 项未判定（缺数据，不等于通过）`
+        : `结论：0 条问题，${coverage.evaluated} 项判定通过`,
+    );
   } else {
     const errs = findings.filter((f) => f.severity === 'error').length;
     const warns = findings.filter((f) => f.severity === 'warn').length;
@@ -229,10 +268,44 @@ function consoleSummary(ctx) {
   return lines.join('\n');
 }
 
-export function exitCodeFor(ctx) {
-  if (ctx.findings.length > 0) return 1;
-  if (ctx.summary.evaluated === 0) return 2;
-  return 0;
+export { exitCodeFor };
+
+/** 供 --json 使用的稳定摘要。不塞图对象：2 页工程会从 20KB 变成 350KB。 */
+export function jsonPayload(ctx, generatedAt) {
+  const catalog = coverageReport(ctx.results);
+  const coverage = coverageOf(ctx.results);
+  return {
+    version: VERSION,
+    generatedAt,
+    inputs: ctx.inputs,
+    pages: (ctx.pages ?? []).map((p) => ({
+      file: p.file,
+      label: p.label ?? null,
+      components: p.components,
+      nets: p.nets,
+      bomMatched: Boolean(p.bomMatched),
+      coverage: coverageOf(p.results ?? []),
+    })),
+    results: (ctx.results ?? []).map((r) => ({
+      id: r.meta.id,
+      title: r.meta.title,
+      status: statusOf(r).key,
+      evaluated: r.stats.evaluated,
+      notEvaluated: r.stats.notEvaluated,
+      findings: r.findings.length,
+    })),
+    findings: ctx.findings,
+    summary: ctx.summary,
+    coverage: {
+      implemented: catalog.implementedIds,
+      missing: catalog.missingIds,
+      evaluated: coverage.evaluated,
+      notEvaluated: coverage.notEvaluated,
+    },
+    bomFile: ctx.bom?.file ?? null,
+    bomPage: ctx.bomPage ?? null,
+    skipped: ctx.skipped ?? [],
+  };
 }
 
 export async function main(argv = process.argv.slice(2)) {
@@ -244,6 +317,11 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (opts.version) {
     process.stdout.write(`${VERSION}\n`);
+    return 0;
+  }
+  if (opts.cmd === 'doctor') {
+    const { lines } = await runDoctor(VERSION);
+    process.stdout.write(`${lines.join('\n')}\n`);
     return 0;
   }
   if (opts.cmd === 'inspect') {
@@ -315,7 +393,13 @@ export async function main(argv = process.argv.slice(2)) {
     }
   }
 
-  const ctx = opts.project ? await analyzeTarget(opts.project, { bom }) : analyze(opts.files, { bom });
+  let ctx;
+  try {
+    ctx = opts.project ? await analyzeTarget(opts.project, { bom }) : analyze(opts.files, { bom });
+  } catch (e) {
+    process.stderr.write(`无法分析：${e.message}\n`);
+    return 3;
+  }
   if (ctx.empty) {
     process.stderr.write(`工程里没有原理图页：${opts.project}\n`);
     return 3;
@@ -344,7 +428,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   if (opts.json) {
-    process.stdout.write(`${JSON.stringify({ version: VERSION, generatedAt, ...ctx }, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify(jsonPayload(ctx, generatedAt), null, 2)}\n`);
     return exitCodeFor(ctx);
   }
 
@@ -352,8 +436,9 @@ export async function main(argv = process.argv.slice(2)) {
 
   const outDir = resolve(opts.out);
   mkdirSync(outDir, { recursive: true });
-  const md = renderMarkdown({ generatedAt, version: VERSION, ...ctx });
-  const html = renderHtml({ generatedAt, version: VERSION, ...ctx });
+  const reportCtx = { generatedAt, version: VERSION, ...ctx, bomFile: ctx.bom?.file ?? null };
+  const md = renderMarkdown(reportCtx);
+  const html = renderHtml(reportCtx);
   writeFileSync(join(outDir, 'REPORT.md'), md, 'utf8');
   writeFileSync(join(outDir, 'REPORT.html'), html, 'utf8');
   process.stdout.write(`→ ${join(outDir, 'REPORT.html')}\n`);

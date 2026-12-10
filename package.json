@@ -1,12 +1,12 @@
 {
   "name": "boardwrench",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "读取嘉立创EDA工程，查出结构与一致性问题，给出带证据行号的问题清单和下一步动作",
   "license": "Apache-2.0",
   "type": "module",
-  "private": true,
+  "private": false,
   "engines": {
-    "node": ">=20"
+    "node": ">=22.6"
   },
   "scripts": {
     "test": "node --test \"tests/cases/**/*.test.mjs\"",
@@ -16,23 +16,49 @@
     "check": "node bin/boardwrench.mjs check",
     "demo:v1": "node bin/boardwrench.mjs check samples/real-01/netlist/page_programmer-v1.net --bom samples/real-01/bom/bom_P1_e433d8c3.xlsx --out out/v1",
     "demo:v2": "node bin/boardwrench.mjs check samples/real-01/netlist/page_programmer-v2.net --bom samples/real-01/bom/bom_P1_f5cab2bf.xlsx --out out/v2",
-    "demo:fixtures": "for f in samples/fixtures/*.net; do echo \"== $f\"; node bin/boardwrench.mjs check \"$f\" --out out/fx; done",
+    "demo:fixtures": "node tools/demo-fixtures.mjs",
     "check:project": "node bin/boardwrench.mjs check --project samples/real-01/eprj3",
     "demo:project": "node bin/boardwrench.mjs check --project samples/real-01/eprj3 --out out/proj",
     "verify:eprj3": "node tools/verify-eprj3.mjs samples/real-01/eprj3 e433d8c3 samples/real-01/netlist/page_programmer-v1.net",
     "web": "node bin/boardwrench-web.mjs --root samples --port 4173",
     "demo:ai": "node bin/boardwrench.mjs check --project samples/real-01/eprj3 --ai --out out/ai",
     "boardwrench": "node bin/boardwrench-web.mjs --root samples --port 4173",
-    "inspect": "node bin/boardwrench.mjs inspect"
+    "inspect": "node bin/boardwrench.mjs inspect",
+    "doctor": "node bin/boardwrench.mjs doctor",
+    "test:json": "node bin/boardwrench.mjs check --project samples/real-01/eprj3 --json > out/summary.json",
+    "smoke": "node tools/ci-smoke.mjs"
   },
   "files": [
     "bin",
     "src",
     "constraints",
-    "docs"
+    "docs",
+    "SECURITY.md",
+    "LIMITATIONS.md",
+    "ACCEPTANCE.md"
   ],
   "bin": {
     "boardwrench": "./bin/boardwrench.mjs",
     "boardwrench-web": "./bin/boardwrench-web.mjs"
+  },
+  "keywords": [
+    "easyeda",
+    "lceda",
+    "jlceda",
+    "eda",
+    "schematic",
+    "netlist",
+    "hardware",
+    "linter",
+    "ai-agent"
+  ],
+  "author": "BoardWrench",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lulu20241224-arch/boardwrench.git"
+  },
+  "homepage": "https://github.com/lulu20241224-arch/boardwrench#readme",
+  "bugs": {
+    "url": "https://github.com/lulu20241224-arch/boardwrench/issues"
   }
 }

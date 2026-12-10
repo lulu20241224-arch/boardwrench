@@ -65,6 +65,22 @@ test('文件不存在 → 退出码 3', () => {
   assert.equal(run(['check', join(root, 'samples/real-01/nope.net')]).code, 3);
 });
 
+test('doctor：一条命令说清环境与已实现检查', () => {
+  const r = run(['doctor']);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /node:sqlite/);
+  assert.match(r.stdout, /8\/13 条已实现/);
+  assert.match(r.stdout, /CH-10\(todo\)/);
+  assert.match(r.stdout, /下一步/);
+});
+
+test('不是工程目录 → 退出码 3，且不打印调用栈', () => {
+  const r = run(['check', '--project', join(root, 'samples', 'fixtures')]);
+  assert.equal(r.code, 3, r.stdout + r.stderr);
+  assert.match(r.stderr, /无法分析/);
+  assert.ok(!/\n\s+at /.test(r.stderr), `不该把调用栈丢给用户：${r.stderr}`);
+});
+
 test('--json 输出可解析，且字段齐全', () => {
   const r = run(['check', join(root, 'samples/real-01/netlist/page_programmer-v1.net'), '--json']);
   assert.equal(r.code, 1);
@@ -72,5 +88,9 @@ test('--json 输出可解析，且字段齐全', () => {
   assert.ok(data.summary.evaluated > 0);
   assert.equal(typeof data.summary.notEvaluated, 'number');
   assert.equal(data.findings.length, 3);
-  assert.ok(data.results.every((x) => x.meta.id && typeof x.stats.evaluated === 'number'));
+  assert.ok(data.results.every((x) => x.id && typeof x.evaluated === 'number' && x.status));
+  assert.ok(data.coverage.implemented.length >= 8, '要说明实现了哪几条');
+  assert.ok(data.coverage.missing.includes('CH-10'), '未实现的检查要列出来');
+  // 旧版把整张图塞进 JSON，2 页工程就 350KB；摘要不应超过 200KB
+  assert.ok(r.stdout.length < 200_000, `--json 输出过大：${r.stdout.length}`);
 });

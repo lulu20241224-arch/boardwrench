@@ -71,10 +71,17 @@ function onSegment(px, py, x1, y1, x2, y2) {
  */
 export function buildPageGraph(project, pageDoc) {
   const attrsOf = project.attrsByParent(pageDoc);
-  const relativePath = pageDoc.file.startsWith(project.dir)
-    ? pageDoc.file.slice(project.dir.length + 1).split('\\').join('/')
-    : pageDoc.file.split(/[\\/]/).slice(-2).join('/');
+  const attrSources = project.attrSourcesByParent(pageDoc);
+  const relativePath = project.relPathOf(pageDoc.file);
   const problems = [];
+
+  // 同一份原理图的名字。两页都叫 P1 的工程靠它区分：`programmer v1 / P1`。
+  const schematicName = (() => {
+    const schUuid = project.metaOf(pageDoc)?.schematic ?? null;
+    if (!schUuid) return '';
+    const sch = project.byType('SCH').find((d) => d.uuid === schUuid);
+    return sch ? project.metaOf(sch)?.title ?? '' : '';
+  })();
 
   const symbols = new Map();
   for (const doc of project.byType('SYMBOL')) symbols.set(doc.uuid, doc);
@@ -100,6 +107,9 @@ export function buildPageGraph(project, pageDoc) {
     const pins = [];
     let globalNetName = null;
     let partId = null;
+    // 引脚记录的来源（符号库文件 + 行号）。报告里的证据必须指回真正写着这个引脚的那一行，
+    // 不能拿符号文件的行号去标图页文件，否则点开是另一条记录。
+    const symbolFile = project.relPathOf(doc.file);
     for (const rec of doc.records.values()) {
       if (rec.type === 'PIN' && rec.data) {
         const a = pinAttrs.get(rec.id) ?? {};
@@ -110,6 +120,8 @@ export function buildPageGraph(project, pageDoc) {
           type: a['Pin Type'] ?? '',
           x: rec.data.x,
           y: rec.data.y,
+          line: rec.line,
+          file: symbolFile,
         });
       } else if (rec.type === 'PART' && rec.data) {
         partId = rec.id;
@@ -117,7 +129,7 @@ export function buildPageGraph(project, pageDoc) {
         if (a['Global Net Name']) globalNetName = a['Global Net Name'];
       }
     }
-    const info = { uuid, pins, globalNetName, partId, title: project.metaOf(doc)?.title ?? '' };
+    const info = { uuid, pins, globalNetName, partId, file: symbolFile, title: project.metaOf(doc)?.title ?? '' };
     symbolCache.set(uuid, info);
     return info;
   };
@@ -133,10 +145,31 @@ export function buildPageGraph(project, pageDoc) {
     const deviceDoc = compAttrs.Device ? devices.get(compAttrs.Device) : null;
     const devMeta = deviceDoc ? project.metaOf(deviceDoc) : null;
     const devAttrs = (devMeta && devMeta.attributes) || {};
+    // DEVICE 文档的属性写在 META.attributes 里，不在单独的 ATTR 记录里；
+    // 证据指向那份器件库文档的 META 行。
+    const devMetaRec = deviceDoc ? project.metaRecordOf(deviceDoc) : null;
+    const devAttrSources = {};
+    if (devMetaRec) {
+      for (const key of Object.keys(devAttrs)) devAttrSources[key] = { file: devMetaRec.file, line: devMetaRec.line };
+    }
     const symbolUuid = compAttrs.Symbol || devAttrs.Symbol;
     const sym = symbolInfo(symbolUuid);
 
     const merged = { ...devAttrs, ...compAttrs };
+    // 导出网表的 Name/Value 对 IC 取 Manufacturer Part（例：AMS1117-3.3V），
+    // 直读时属性里没有 Value，不回填会让 CH-03 对这些器件永远「未判定」。
+    if (!merged.Value) merged.Value = merged['Manufacturer Part'] ?? '';
+    // 属性来源：器件自身的 ATTR 优先，其次器件库（DEVICE）的定义。
+    const attrFiles = {};
+    const attrLines = {};
+    for (const [key, src] of Object.entries(devAttrSources)) {
+      attrFiles[key] = src.file;
+      attrLines[key] = src.line;
+    }
+    for (const [key, src] of Object.entries(attrSources.get(rec.id) ?? {})) {
+      attrFiles[key] = src.file;
+      attrLines[key] = src.line;
+    }
     const designator = compAttrs.Designator || '';
     const parttype = (devMeta && devMeta.title) || (rec.data.partId ? String(rec.data.partId).replace(/\.\d+$/, '') : '');
 
@@ -162,7 +195,8 @@ export function buildPageGraph(project, pageDoc) {
       inBom: String(merged['Add into BOM'] ?? '').toLowerCase() === 'yes',
       toPcb: String(merged['Convert to PCB'] ?? '').toLowerCase() === 'yes',
       attrs: merged,
-      attrLines: {},
+      attrLines,
+      attrFiles,
       line: rec.line,
       nets: [],
       x: rec.data.x,
@@ -184,7 +218,10 @@ export function buildPageGraph(project, pageDoc) {
         type: p.type,
         x: abs.x,
         y: abs.y,
+        // 图页里的器件行（落点）+ 符号库里真正的引脚行（证据）
         line: rec.line,
+        srcFile: p.file,
+        srcLine: p.line,
       });
     }
   }
@@ -271,6 +308,8 @@ export function buildPageGraph(project, pageDoc) {
         pin: p.pin,
         symbolPin: p.symbolPin,
         type: p.type,
+        srcFile: p.srcFile,
+        srcLine: p.srcLine,
         component: p.comp,
       })),
     });
@@ -322,12 +361,11 @@ export function buildPageGraph(project, pageDoc) {
     if (!byDesignator.has(c.designator)) byDesignator.set(c.designator, []);
     byDesignator.get(c.designator).push(c);
   }
-  const netsByName = new Map();
-  for (const n of nets) if (n.name && !netsByName.has(n.name)) netsByName.set(n.name, n);
 
   return {
     file: relativePath,
     pageTitle: project.metaOf(pageDoc)?.title ?? '',
+    schematicName,
     pageUuid: pageDoc.uuid,
     // 所属原理图。跨页网络只在同一份原理图内成立，不同原理图（例如两个修订版）之间不共享网络。
     schematicUuid: project.metaOf(pageDoc)?.schematic ?? null,
