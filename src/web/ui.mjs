@@ -167,6 +167,18 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 .box .foot .ok{border-color:#2f4d80;background:#1b2c49;color:#cfe0ff}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2a1d1d;border:1px solid #4a2b2b;color:#ffc9c9;padding:9px 16px;border-radius:8px;font-size:12.5px;opacity:0;transition:opacity .2s;z-index:30;pointer-events:none}
 .toast.on{opacity:1}
+/* Agent 轨迹 */
+.agentbox{border:1px solid #2a3346;border-left:3px solid var(--blue);border-radius:9px;padding:12px 14px;margin:10px 0;background:#111722}
+.agentbox .sum{color:var(--fg);font-size:13px;line-height:1.7;white-space:pre-wrap}
+.agentbox .lbl2{color:var(--fg3);font-size:11px;margin:10px 0 4px;letter-spacing:.04em}
+.agentbox ol,.agentbox ul{margin:0;padding-left:18px;color:var(--fg2);font-size:12.5px;line-height:1.75}
+.agentbox li{margin:2px 0}
+.agentbox.skip{border-left-color:var(--warn);color:var(--warn)}
+.trail{font-family:var(--mono);font-size:11.5px;color:var(--fg2);line-height:1.95;white-space:pre-wrap}
+.trail .dim{color:var(--fg3)}
+.trail .ok{color:#9ff0bd}
+.trail .bad{color:#ffb3b3}
+
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-thumb{background:#262c38;border-radius:6px;border:2px solid transparent;background-clip:content-box}
 ::-webkit-scrollbar-thumb:hover{background:#333b4a;background-clip:content-box}
@@ -219,7 +231,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
       <div class="inrow">
         <div class="field"><span class="pre">&gt;</span><input id="pathInput" spellcheck="false" placeholder="D:\\Design\\myboard.eprj3 的文件夹路径"></div>
         <button id="browseBtn">浏览…</button>
-        <button class="go" id="runBtn">开始分析</button>
+        <button class="go" id="runBtn">让 Agent 分析</button>
       </div>
       <div class="recent" id="recent"></div>
     </div>
@@ -393,7 +405,7 @@ async function run(idOrPath) {
 
   state.busy = true; $('#runBtn').disabled = true;
   try {
-    const d = await api('/api/check', { id });
+    const d = await runAgentStream(id);
     state.id = id;
     ensureProjectInList(id, d.project);
     $('#crumb').textContent = d.project;
@@ -406,6 +418,76 @@ async function run(idOrPath) {
   } finally {
     state.busy = false; $('#runBtn').disabled = false;
   }
+}
+
+/* ---------- Agent 流式分析 ---------- */
+async function runAgentStream(id) {
+  const res = await fetch('/api/analyze', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id }),
+  });
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}));
+    throw new Error(d.error || ('HTTP ' + res.status));
+  }
+  const node = el('<section class="res"><header><span class="rname">Agent 正在分析…</span>'
+    + '<span class="rmeta">读工程 → 调用工具 → 取证 → 下结论</span><span class="rtime"></span></header>'
+    + '<div class="body"><div class="trail"></div></div></section>');
+  node.querySelector('.rtime').textContent = new Date().toTimeString().slice(0, 5);
+  const results = $('#results');
+  results.appendChild(node);
+  document.querySelector('.composer').classList.add('compact');
+  node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const trail = node.querySelector('.trail');
+  const add = (text, cls) => {
+    const line = document.createElement('div');
+    if (cls) line.className = cls;
+    line.textContent = text;
+    trail.appendChild(line);
+    node.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  };
+
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let done = null;
+  for (;;) {
+    const { done: end, value } = await reader.read();
+    if (end) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\\n\\n')) >= 0) {
+      const raw = buf.slice(0, i); buf = buf.slice(i + 2);
+      for (const line of raw.split('\\n')) {
+        if (!line.startsWith('data:')) continue;
+        let ev; try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
+        if (ev.type === 'baseline') {
+          node.querySelector('.rname').textContent = ev.data.project;
+          node.querySelector('.rmeta').textContent = ev.data.pages.length + ' 页 · ' + ev.data.totalComponents + ' 器件 · ' + ev.data.totalNets + ' 网络';
+          add('工具基线：' + ev.data.findings.length + ' 条问题 · ' + ev.data.coverage.evaluated + ' 项有结论 · ' + ev.data.coverage.notEvaluated + ' 项未判定', 'dim');
+        } else if (ev.type === 'agent_start') {
+          add('Agent 启动（' + ev.provider + '），最多 ' + ev.maxSteps + ' 步', 'dim');
+        } else if (ev.type === 'agent_step') {
+          const args = ev.args && Object.keys(ev.args).length ? ' ' + JSON.stringify(ev.args) : '';
+          add('[' + ev.step + '] ' + ev.tool + args);
+        } else if (ev.type === 'agent_tool') {
+          add('    ' + (ev.ok ? '→' : '×') + ' ' + (ev.note || ''), ev.ok ? 'ok' : 'bad');
+        } else if (ev.type === 'agent_final') {
+          add('✓ 结论 ' + ev.findings + ' 条，丢弃无证据结论 ' + ev.rejected + ' 条', 'ok');
+        } else if (ev.type === 'agent_error') {
+          add('× ' + ev.reason, 'bad');
+        } else if (ev.type === 'agent_skipped') {
+          add('! ' + ev.reason, 'bad');
+        } else if (ev.type === 'done') {
+          done = ev.data;
+        }
+      }
+    }
+  }
+  if (!done) throw new Error('分析连接中断，没有收到结果');
+  node.remove();
+  return done;
 }
 
 function ensureProjectInList(id, name) {
@@ -427,8 +509,9 @@ function renderResult(d, id) {
     + '<span class="rmeta" title="' + esc(pages.join(' / ')) + '">' + d.pages.length + ' 页 · ' + d.totalComponents + ' 器件 · ' + d.totalNets + ' 网络</span>'
     + (errs ? '<span class="badge err">' + errs + ' 必须修</span>' : '')
     + (warns ? '<span class="badge warn">' + warns + ' 需确认</span>' : '')
+    + (d.agent && d.agent.findings.length ? '<span class="badge grey">Agent 结论 ' + d.agent.findings.length + ' 条</span>' : '')
     + (!errs && !warns && cov.notEvaluated > 0 ? '<span class="badge grey">有未判定项，待补数据</span>' : '')
-    + (!errs && !warns && !cov.notEvaluated ? '<span class="badge ok">没有发现问题</span>' : '')
+    + (!errs && !warns && !cov.notEvaluated && !(d.agent && d.agent.findings.length) ? '<span class="badge ok">没有发现问题</span>' : '')
     + '<span class="rtime">' + time + '</span></header>'
     + '<div class="body"><div class="summary">判定 <b>' + cov.evaluated + '</b> 项，未判定 <b>' + cov.notEvaluated + '</b> 项。'
     + (cov.notEvaluated > 0 ? '<span style="color:var(--warn)">未判定是缺数据，不等于通过。</span>' : '')
@@ -438,6 +521,25 @@ function renderResult(d, id) {
     + '<div class="follow"><input placeholder="追问这个工程，例如：哪个最该先修？CN2 该怎么改？"><button class="ask">问</button><button class="arb">误报仲裁</button></div>'
     + '<div class="answers"></div></div></section>');
   node.dataset.slug = d.reports ? d.reports.slug : '';
+
+  // Agent 结论（报告的主内容），工具基线卡片在下面
+  if (d.agent) {
+    const a = d.agent;
+    const box = el('<div class="agentbox">'
+      + '<div class="sum">' + esc(a.summary) + '</div>'
+      + '<div class="lbl2">做了什么 · ' + a.steps.length + ' 步 / 工具 ' + a.toolCalls + ' 次 · 丢弃无证据 ' + a.rejected.length + ' 条 · token ' + (a.tokens ? a.tokens.total : 0) + '</div>'
+      + '<ol>' + a.steps.map((st) => '<li><code>' + esc(st.tool) + '</code>'
+          + (st.args && Object.keys(st.args).length ? ' ' + esc(JSON.stringify(st.args)) : '')
+          + ' → ' + esc(st.note || (st.ok ? '' : '失败')) + '</li>').join('') + '</ol>'
+      + (a.unknowns && a.unknowns.length ? '<div class="lbl2">还不能确定</div><ul>' + a.unknowns.map((u) => '<li>' + esc(u) + '</li>').join('') + '</ul>' : '')
+      + (a.nextSteps && a.nextSteps.length ? '<div class="lbl2">建议顺序</div><ol>' + a.nextSteps.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ol>' : '')
+      + (a.rejected && a.rejected.length ? '<div class="lbl2">被丢弃的模型结论（证据落不到真实行）</div><ul>' + a.rejected.slice(0, 6).map((r) => '<li>' + esc(r.subject) + '：' + esc(r.reason) + '</li>').join('') + '</ul>' : '')
+      + '</div>');
+    node.querySelector('.body').insertBefore(box, node.querySelector('.cards'));
+  } else if (d.agentReason) {
+    const box = el('<div class="agentbox skip"><b>没有跑 Agent</b>：' + esc(d.agentReason) + '<br>下面是确定性工具基线，不等于 Agent 分析。</div>');
+    node.querySelector('.body').insertBefore(box, node.querySelector('.cards'));
+  }
 
   // 卡片
   const cards = node.querySelector('.cards');
@@ -545,7 +647,7 @@ function cardHtml(f) {
   const ai = f.ai ? '<div class="ai">模型仲裁：' + esc(f.ai.verdict) + (f.aiDowngradedFrom ? '（由 ' + f.aiDowngradedFrom + ' 降级）' : '') + ' · ' + esc(f.ai.reason) + '</div>' : '';
   const file = f.evidence?.[0]?.file ?? '';
   return '<div class="card ' + f.severity + '" data-file="' + esc(file) + '">'
-    + '<h4>' + esc(f.subject) + '<span class="sev ' + f.severity + '">' + (SEV[f.severity] || f.severity) + '</span><span class="tag">' + esc(f.checkId) + '</span></h4>'
+    + '<h4>' + esc(f.subject) + '<span class="sev ' + f.severity + '">' + (SEV[f.severity] || f.severity) + '</span><span class="tag">' + esc(f.checkId) + (f.origin === 'agent' ? ' · AGENT' : '') + '</span></h4>'
     + '<div class="why">' + esc(f.reason) + '</div>'
     + '<div class="lbl">证据</div><pre>' + f.evidence.map((e) => esc(String(e.file).replace(/\\\\/g,'/')) + (e.line ? ':' + e.line : '') + '  ' + esc(e.text)).join('\\n') + '</pre>'
     + (f.suggestion ? '<div class="lbl">下一步</div><div class="act">' + esc(f.suggestion) + '</div>' : '')

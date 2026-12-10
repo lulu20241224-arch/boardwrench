@@ -1,7 +1,7 @@
 {
   "name": "boardwrench",
-  "version": "0.8.0",
-  "description": "读取嘉立创EDA工程，查出结构与一致性问题，给出带证据行号的问题清单和下一步动作",
+  "version": "0.9.0",
+  "description": "把嘉立创EDA工程交给 Agent：模型调用工具取证，代码校验证据，输出带文件与行号的结论",
   "license": "Apache-2.0",
   "type": "module",
   "private": false,
@@ -26,7 +26,8 @@
     "inspect": "node bin/boardwrench.mjs inspect",
     "doctor": "node bin/boardwrench.mjs doctor",
     "test:json": "node bin/boardwrench.mjs check --project samples/real-01/eprj3 --json > out/summary.json",
-    "smoke": "node tools/ci-smoke.mjs"
+    "smoke": "node tools/ci-smoke.mjs",
+    "demo:agent": "node bin/boardwrench.mjs analyze --project samples/real-01/eprj3 --steps 6 --out out/agent"
   },
   "files": [
     "bin",

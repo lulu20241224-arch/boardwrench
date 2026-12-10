@@ -13,6 +13,8 @@ import { checkCatalog, coverageReport } from '../checks/catalog.mjs';
 import { coverageOf, statusOf } from '../report/status.mjs';
 import { resolveProvider } from '../ai/config.mjs';
 import { arbitrate } from '../ai/arbitrate.mjs';
+import { runAgent } from '../agent/run.mjs';
+import { mergeFindings } from '../agent/validate.mjs';
 import { answerQuestion } from '../ai/explain.mjs';
 import { loadStore, saveStore, addProject, removeProject, touchProject } from './store.mjs';
 import { renderApp } from './ui.mjs';
@@ -302,6 +304,8 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         summary: ctx.summary,
         bomFile: ctx.bom?.file ?? null,
         bomPage: ctx.bomPage ?? null,
+        agent: ctx.agent ?? null,
+        agentReason: ctx.agentReason ?? null,
       };
       const mdPath = join(dir, 'REPORT.md');
       const htmlPath = join(dir, 'REPORT.html');
@@ -468,6 +472,62 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
       return;
     }
 
+    if (req.method === 'POST' && p === '/api/analyze') {
+      const body = await readBody(req);
+      const abs = resolveProject(body.id ?? body.path);
+      const projectName = manifestOf(abs) || basename(abs);
+      const { kind, ctx, boms } = await analyzeDir(abs);
+      const send = sse(res);
+
+      const basePayload = () => ({
+        project: projectName,
+        pages: ctx.pages.map((x) => ({ label: x.label, components: x.components, nets: x.nets, bomMatched: Boolean(x.bomMatched), coverage: coverageOf(x.results ?? []) })),
+        totalComponents: ctx.pages.reduce((n, x) => n + x.components, 0),
+        totalNets: ctx.pages.reduce((n, x) => n + x.nets, 0),
+        findings: ctx.findings,
+        summary: ctx.summary,
+        statuses: (ctx.results ?? []).map((r) => ({ id: r.meta.id, status: statusOf(r).key, label: statusOf(r).label })),
+        coverage: coverageOf(ctx.results ?? []),
+        catalog: coverageReport(ctx.results ?? []),
+        bomFile: ctx.bom?.file ?? null,
+        bomPage: ctx.bomPage ?? null,
+        autoBoms: boms.map((b) => b.file),
+        problems: ctx.project?.problems ?? (ctx.graphs ?? []).flatMap((g) => g.problems ?? []),
+        skipped: ctx.skipped ?? [],
+        format: kind,
+        agent: null,
+        agentReason: null,
+        tree: projectTree(abs, ctx.findings),
+      });
+
+      send({ type: 'baseline', data: basePayload() });
+
+      let agent = null;
+      let reason = null;
+      if (!ai) {
+        reason = '未配置模型：本次只有确定性工具基线，不是 Agent 分析';
+        send({ type: 'agent_skipped', reason });
+      } else {
+        const r = await runAgent({
+          ctx,
+          provider: ai,
+          maxSteps: Math.max(1, Math.min(12, Number(body.steps) || 7)),
+          fetchImpl: fetchImpl ?? fetch,
+          onEvent: (ev) => send(ev),
+        });
+        agent = r.agent;
+        reason = r.reason;
+      }
+
+      ctx.agent = agent;
+      ctx.agentReason = agent ? null : reason;
+      if (agent) ctx.findings = mergeFindings(ctx.findings, agent.findings);
+      const reports = writeReports(ctx, projectName);
+      send({ type: 'done', data: { ...basePayload(), findings: ctx.findings, tree: projectTree(abs, ctx.findings), agent, agentReason: ctx.agentReason, reports } });
+      res.end();
+      return;
+    }
+
     if (req.method === 'POST' && p === '/api/chat') {
       const body = await readBody(req);
       const abs = resolveProject(body.id ?? body.path);
@@ -536,7 +596,18 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
       }
       const abs = resolveProject(url.searchParams.get('id'));
       const { ctx } = await analyzeDir(abs);
-      const payload = { generatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19), version: VERSION, inputs: ctx.inputs, results: ctx.results, findings: ctx.findings, summary: ctx.summary, bomFile: ctx.bom?.file ?? null, bomPage: ctx.bomPage ?? null };
+      const payload = {
+        generatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
+        version: VERSION,
+        inputs: ctx.inputs,
+        results: ctx.results,
+        findings: ctx.findings,
+        summary: ctx.summary,
+        bomFile: ctx.bom?.file ?? null,
+        bomPage: ctx.bomPage ?? null,
+        agent: ctx.agent ?? null,
+        agentReason: ctx.agentReason ?? null,
+      };
       const body = format === 'md' ? renderMarkdown(payload) : renderHtml(payload);
       res.writeHead(200, { 'content-type': format === 'md' ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8' });
       res.end(body);

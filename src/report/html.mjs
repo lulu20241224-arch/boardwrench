@@ -51,7 +51,7 @@ function findingsHtml(findings) {
     .map(
       (f) => `
   <div class="card ${esc(f.severity)}">
-    <h3>${esc(f.subject)}<span class="tag">${esc(f.checkId)} · ${esc(SEV_LABEL[f.severity] ?? f.severity)}</span></h3>
+    <h3>${esc(f.subject)}<span class="tag">${esc(f.checkId)}${f.origin === 'agent' && f.checkId !== 'AGENT' ? ' · AGENT' : ''} · ${esc(SEV_LABEL[f.severity] ?? f.severity)}</span></h3>
     <div class="why">${esc(f.reason)}</div>
     <div class="label">证据</div>
     <pre>${f.evidence
@@ -59,6 +59,7 @@ function findingsHtml(findings) {
       .join('\n')}</pre>
     ${f.suggestion ? `<div class="label">建议</div><div>${esc(f.suggestion)}</div>` : ''}
     ${f.possibleFalsePositive ? `<div class="label">可能的误报</div><div>${esc(f.possibleFalsePositive)}</div>` : ''}
+    ${f.agentConfirmed ? `<div class="label">Agent 复核</div><div>与工具结论一致（${esc(f.agentConfidence ?? 'medium')}）${f.agentRaisedFrom ? `，并把严重度从「${esc(SEV_LABEL[f.agentRaisedFrom] ?? f.agentRaisedFrom)}」升级` : ''} — ${esc(f.agentReason ?? '')}</div>` : ''}
     ${f.ai ? `<div class="label">模型仲裁</div><div><b>${esc(f.ai.verdict)}</b>${f.aiDowngradedFrom ? `（由 ${esc(f.aiDowngradedFrom)} 降级为提示）` : ''} — ${esc(f.ai.reason)}</div>` : ''}
   </div>`,
     )
@@ -100,6 +101,15 @@ ${ctx.bomFile ? `<p class="meta">BOM：<code>${esc(relPath(ctx.bomFile))}</code>
   <span class="chip ${coverage.notEvaluated > 0 ? 'warn' : ''}"><b>${summary.notEvaluated}</b> 项未判定（缺数据，不等于通过）</span>
 </div>
 ${coverage.notEvaluated > 0 ? `<p class="meta">注意：未判定项占 ${(100 - coverage.ratio * 100).toFixed(0)}%，它们没有结论。补齐方式见 <code>docs/constraints.md</code>。</p>` : ''}
+
+${ctx.agent ? `<h2>Agent 分析</h2>
+<p class="meta">模型 <code>${esc(ctx.agent.provider)}</code> · ${ctx.agent.steps.length} 步 · 工具 ${ctx.agent.toolCalls} 次 · 丢弃无证据结论 ${ctx.agent.rejected.length} 条 · token ${ctx.agent.tokens.total}</p>
+<div class="card"><div class="why">${esc(ctx.agent.summary)}</div>
+${ctx.agent.steps.length ? `<div class="label">做了什么</div><ol>${ctx.agent.steps.map((st) => `<li><code>${esc(st.tool)}</code>${st.args && Object.keys(st.args).length ? ` ${esc(JSON.stringify(st.args))}` : ''} → ${esc(st.note ?? '')}</li>`).join('')}</ol>` : ''}
+${ctx.agent.unknowns.length ? `<div class="label">还不能确定</div><ul>${ctx.agent.unknowns.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}
+${ctx.agent.nextSteps.length ? `<div class="label">建议顺序</div><ol>${ctx.agent.nextSteps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+${ctx.agent.rejected.length ? `<div class="label">被丢弃的模型结论</div><ul>${ctx.agent.rejected.slice(0, 8).map((r) => `<li>${esc(r.subject)}：${esc(r.reason)}</li>`).join('')}</ul>` : ''}
+</div>` : ctx.agentReason ? `<h2>Agent 分析</h2><p class="meta">Agent 未完成：${esc(ctx.agentReason)}。下面是确定性工具基线，<b>不等于 Agent 分析</b>。</p>` : ''}
 
 <h2>逐条问题</h2>
 ${findingsHtml(findings)}

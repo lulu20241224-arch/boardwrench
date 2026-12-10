@@ -115,7 +115,10 @@ export async function analyzeTarget(dir, ctx = {}) {
     throw new Error('这个目录里是 .epro2 压缩包。先用 `node tools/extract-eprj3.mjs <文件> <输出目录>` 转成 .eprj3 文件夹再分析');
   }
 
-  const out = emptyCtx({ kind: 'eprj2', skipped: [] });
+  const out = emptyCtx({ kind: 'eprj2', skipped: [], dir });
+  // v2 的文档是 SQLite 里的 gzip JSONL，没有独立文件。
+  // Agent 的 read_lines 仍要能读它们，所以把解码后的文本挂在 `文件#uuid` 这个虚拟路径上。
+  out.virtualFiles = new Map();
   const boms = (ctx.boms ?? (ctx.bom ? [ctx.bom] : [])).filter(Boolean);
   for (const name of kind.files) {
     const file = join(dir, name);
@@ -131,9 +134,12 @@ export async function analyzeTarget(dir, ctx = {}) {
       continue;
     }
 
+    for (const page of project.pages) out.virtualFiles.set(`${file}#${page.uuid}`, page.text);
     const graphs = buildGraphsFromEprj2(project);
     for (const graph of graphs) {
-      graph.file = file; // 证据里要用真实文件名
+      // 证据里的 file 保持 `真实文件#文档 uuid`（对应解码后的 JSONL 行号），
+      // 这样 read_lines / 证据校验都能落到同一段文本上。
+      graph.realFile = file;
       // 多份 BOM 时按位号重合度选最匹配的那份，其余页不配 BOM
       let bom = null;
       let best = 0; // 一个位号都匹配不上就不配 BOM，宁可「未判定」也不报满屏缺失

@@ -14,10 +14,9 @@ const DEFAULT_TIMEOUT = 60_000;
 export async function chat({ provider, messages, json = false, timeoutMs = DEFAULT_TIMEOUT, fetchImpl = fetch, temperature = 0.2 }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
+  const call = async (withJson) => {
     const body = { model: provider.model, messages, temperature };
-    if (json) body.response_format = { type: 'json_object' };
-
+    if (withJson) body.response_format = { type: 'json_object' };
     const res = await fetchImpl(`${provider.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -27,14 +26,28 @@ export async function chat({ provider, messages, json = false, timeoutMs = DEFAU
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-
     if (!res.ok) {
       const text = await res.text().catch(() => '');
-      throw new Error(`模型接口返回 ${res.status}：${text.slice(0, 200)}`);
+      const err = new Error(`模型接口返回 ${res.status}：${text.slice(0, 200)}`);
+      err.status = res.status;
+      err.body = text;
+      throw err;
     }
     const data = await res.json();
     const text = data?.choices?.[0]?.message?.content ?? '';
     return { text, usage: data?.usage ?? null, model: data?.model ?? provider.model };
+  };
+  try {
+    try {
+      return await call(json);
+    } catch (e) {
+      // 有些 OpenAI 兼容代理不支持 response_format。降级重试一次，
+      // 提示词里已经要求只输出 JSON，判据由 parseAction 兜住。
+      if (json && (e.status === 400 || e.status === 422) && /response_format|json_object/i.test(String(e.body ?? e.message))) {
+        return await call(false);
+      }
+      throw e;
+    }
   } finally {
     clearTimeout(timer);
   }

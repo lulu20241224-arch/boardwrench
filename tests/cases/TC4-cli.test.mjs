@@ -81,6 +81,30 @@ test('不是工程目录 → 退出码 3，且不打印调用栈', () => {
   assert.ok(!/\n\s+at /.test(r.stderr), `不该把调用栈丢给用户：${r.stderr}`);
 });
 
+test('analyze：没有模型时退出 2，报告明确写「Agent 未完成」', () => {
+  const out = mkdtempSync(join(tmpdir(), 'bw-agent-'));
+  const r = run(['analyze', '--project', join(root, 'samples/real-01/eprj3'), '--no-ai', '--out', out]);
+  assert.equal(r.code, 2, r.stdout + r.stderr);
+  assert.match(r.stdout, /Agent 未完成/);
+  const md = readFileSync(join(out, 'REPORT.md'), 'utf8');
+  assert.match(md, /Agent 未完成/);
+  assert.match(md, /不等于 Agent 分析/);
+  rmSync(out, { recursive: true, force: true });
+});
+
+test('analyze --json 只输出 JSON（人看的日志不能混进 stdout）', () => {
+  const r = run(['analyze', '--project', join(root, 'samples/real-01/eprj3'), '--no-ai', '--json']);
+  assert.equal(r.code, 2);
+  const data = JSON.parse(r.stdout);
+  assert.equal(data.agent, null);
+  assert.match(data.agentReason, /no-ai|未配置模型/);
+  assert.ok(data.coverage.implemented.length >= 8);
+});
+
+test('analyze 缺少 --project → 退出 3', () => {
+  assert.equal(run(['analyze']).code, 3);
+});
+
 test('--json 输出可解析，且字段齐全', () => {
   const r = run(['check', join(root, 'samples/real-01/netlist/page_programmer-v1.net'), '--json']);
   assert.equal(r.code, 1);

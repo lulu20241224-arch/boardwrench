@@ -46,11 +46,54 @@ export function renderMarkdown(ctx) {
   }
   out.push('');
 
+  if (ctx.agent) {
+    const a = ctx.agent;
+    out.push('## Agent 分析');
+    out.push('');
+    out.push(`模型：\`${a.provider}\` · ${a.steps.length} 步 · 工具 ${a.toolCalls} 次 · 丢弃无证据结论 ${a.rejected.length} 条 · token ${a.tokens.total}`);
+    out.push('');
+    out.push(`> ${a.summary}`);
+    out.push('');
+    if (a.steps.length > 0) {
+      out.push('**做了什么**');
+      out.push('');
+      for (const st of a.steps) {
+        const args = st.args && Object.keys(st.args).length ? ` \`${JSON.stringify(st.args)}\`` : '';
+        out.push(`${st.step}. \`${st.tool}\`${args} → ${st.ok ? st.note : `失败：${st.note}`}`);
+      }
+      out.push('');
+    }
+    if (a.unknowns.length > 0) {
+      out.push('**还不能确定**');
+      out.push('');
+      for (const u of a.unknowns) out.push(`- ${u}`);
+      out.push('');
+    }
+    if (a.nextSteps.length > 0) {
+      out.push('**建议顺序**');
+      out.push('');
+      a.nextSteps.forEach((x, i) => out.push(`${i + 1}. ${x}`));
+      out.push('');
+    }
+    if (a.rejected.length > 0) {
+      out.push('**被丢弃的模型结论**（证据无法落到真实文件/行号）');
+      out.push('');
+      for (const r of a.rejected.slice(0, 8)) out.push(`- ${r.subject}：${r.reason}`);
+      out.push('');
+    }
+  } else if (ctx.agentReason) {
+    out.push('## Agent 分析');
+    out.push('');
+    out.push(`> Agent 未完成：${ctx.agentReason}。下面是确定性工具基线，**不等于 Agent 分析**。`);
+    out.push('');
+  }
+
   if (findings.length > 0) {
     out.push('## 逐条问题');
     out.push('');
     for (const f of findings) {
-      out.push(`### [${SEV_LABEL[f.severity] ?? f.severity}] ${f.checkId} · ${f.subject}`);
+      const origin = f.origin === 'agent' && f.checkId !== 'AGENT' ? '（Agent）' : '';
+      out.push(`### [${SEV_LABEL[f.severity] ?? f.severity}] ${f.checkId}${origin} · ${f.subject}`);
       out.push('');
       out.push(`**判据** ${f.reason}`);
       out.push('');
@@ -66,6 +109,11 @@ export function renderMarkdown(ctx) {
       }
       if (f.possibleFalsePositive) {
         out.push(`**可能的误报** ${f.possibleFalsePositive}`);
+        out.push('');
+      }
+      if (f.agentConfirmed) {
+        const raised = f.agentRaisedFrom ? `，并把严重度从「${SEV_LABEL[f.agentRaisedFrom] ?? f.agentRaisedFrom}」升级` : '';
+        out.push(`**Agent 复核** 与工具结论一致（${f.agentConfidence ?? 'medium'}）${raised} — ${f.agentReason ?? ''}`);
         out.push('');
       }
       if (f.ai) {

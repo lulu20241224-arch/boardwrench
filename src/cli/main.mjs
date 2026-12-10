@@ -15,6 +15,8 @@ import { buildGraph } from '../graph/build.mjs';
 import { runAll } from '../checks/index.mjs';
 import { coverageReport } from '../checks/catalog.mjs';
 import { runDoctor } from './doctor.mjs';
+import { runAgent } from '../agent/run.mjs';
+import { mergeFindings } from '../agent/validate.mjs';
 import { renderMarkdown } from '../report/markdown.mjs';
 import { renderHtml } from '../report/html.mjs';
 import { statusOf, coverageOf, exitCodeFor } from '../report/status.mjs';
@@ -31,15 +33,19 @@ const VERSION = (() => {
 const HELP = `板手 BoardWrench v${VERSION}
 
 用法
-  boardwrench check <网表文件...> [--bom <文件>] [--ai] [--out <目录>] [--json]
-  boardwrench check --project <工程目录>  [--bom <文件>] [--ai] [--out <目录>] [--json]
+  boardwrench analyze --project <工程目录> [--bom <文件>] [--steps 8] [--no-ai] [--out <目录>] [--json]
+  boardwrench check   --project <工程目录> [--bom <文件>] [--ai] [--out <目录>] [--json]
+  boardwrench check   <网表文件...>        [--bom <文件>] [--ai] [--out <目录>] [--json]
   boardwrench inspect <文件或目录>
   boardwrench doctor
   boardwrench --help
   boardwrench --version
 
 说明
-  check 支持三种输入，跑同一套检查，输出 REPORT.md 与 REPORT.html：
+  analyze 是 Agent 模式：先跑确定性基线，把工程交给模型，模型自己调用工具
+          （查网络/器件/读行/跑检查）取证，最后给出结论与下一步。
+          代码只保留「证据能落到真实文件与行号」的结论；没有模型时只输出基线并返回 2。
+  check   是确定性基线模式（不推理），支持三种输入，输出 REPORT.md 与 REPORT.html：
     · 网表文件：Protel2（嘉立创EDA 导出），不需要客户端
     · --project 指向 .eprj3 文件夹：直接解析记录流，不需要客户端
     · --project 指向装着 .eprj2 / .eprj 的目录：读 SQLite 里的 v2 格式
@@ -51,6 +57,8 @@ const HELP = `板手 BoardWrench v${VERSION}
   --bom <文件>   BOM 文件（xlsx / csv / json），启用 CH-01 与 CH-03
   --out <目录>   报告输出目录，默认 ./out
   --ai           让模型对告警做误报仲裁（只能降级为提示，不会删除告警）
+  --no-ai        analyze 时禁用模型，只输出确定性基线
+  --steps <N>    Agent 最大步数，默认 8
   --json         把结果打印成 JSON（不写文件）
   --help         显示本帮助
   --version      显示版本
@@ -67,7 +75,7 @@ const HELP = `板手 BoardWrench v${VERSION}
  * @returns {{cmd:string|null, files:string[], out:string, json:boolean, help:boolean, version:boolean}}
  */
 export function parseArgs(argv) {
-  const opts = { cmd: null, files: [], out: 'out', bom: null, project: null, ai: false, json: false, help: false, version: false };
+  const opts = { cmd: null, files: [], out: 'out', bom: null, project: null, ai: false, json: false, help: false, version: false, noAi: false, steps: 8 };
   const rest = [];
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -75,6 +83,12 @@ export function parseArgs(argv) {
     else if (a === '--version' || a === '-v') opts.version = true;
     else if (a === '--json') opts.json = true;
     else if (a === '--ai') opts.ai = true;
+    else if (a === '--no-ai') opts.noAi = true;
+    else if (a.startsWith('--steps=')) opts.steps = Math.max(1, Math.min(20, Number(a.split('=')[1]) || 8));
+    else if (a === '--steps') {
+      opts.steps = Math.max(1, Math.min(20, Number(argv[i + 1]) || 8));
+      i += 1;
+    }
     else if (a === '--project') {
       opts.project = argv[i + 1] ?? null;
       i += 1;
@@ -192,6 +206,7 @@ export function analyzeProject(dir, ctx = {}) {
   findings.sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3));
 
   return {
+    dir,
     pages,
     inputs: pages.map(({ file, label, components, nets }) => ({ file, label, components, nets })),
     results: pages.flatMap((p) => p.results),
@@ -265,6 +280,28 @@ function consoleSummary(ctx) {
       lines.push(`  · [${f.severity}] ${f.checkId} ${f.subject}（${basename(first.file)}:${first.line}）`);
     }
   }
+  if (ctx.agent) {
+    const a = ctx.agent;
+    lines.push('');
+    lines.push(`Agent 结论（${a.findings.length} 条 · 拒绝无证据 ${a.rejected.length} 条 · ${a.steps.length} 步 / 工具 ${a.toolCalls} 次）`);
+    lines.push(`  ${a.summary}`);
+    for (const f of a.findings.slice(0, 6)) {
+      const e = f.evidence[0];
+      lines.push(`  · [${f.severity}] ${f.subject}（${e.file}:${e.line}）`);
+    }
+    if (a.rejected.length > 0) {
+      for (const r of a.rejected.slice(0, 3)) lines.push(`  × 丢弃：${r.subject} —— ${r.reason}`);
+    }
+    if (a.unknowns.length > 0) lines.push(`  还不能确定：${a.unknowns.join('；')}`);
+    if (a.nextSteps.length > 0) {
+      lines.push('  下一步：');
+      a.nextSteps.forEach((x, i) => lines.push(`    ${i + 1}. ${x}`));
+    }
+  } else if (ctx.agentReason) {
+    lines.push('');
+    lines.push(`Agent 未完成：${ctx.agentReason}`);
+    lines.push('  下面是确定性工具基线，不等于 Agent 分析。');
+  }
   return lines.join('\n');
 }
 
@@ -304,8 +341,36 @@ export function jsonPayload(ctx, generatedAt) {
     },
     bomFile: ctx.bom?.file ?? null,
     bomPage: ctx.bomPage ?? null,
+    agent: ctx.agent
+      ? {
+          provider: ctx.agent.provider,
+          model: ctx.agent.model,
+          summary: ctx.agent.summary,
+          findings: ctx.agent.findings.length,
+          rejected: ctx.agent.rejected,
+          unknowns: ctx.agent.unknowns,
+          nextSteps: ctx.agent.nextSteps,
+          steps: ctx.agent.steps,
+          toolCalls: ctx.agent.toolCalls,
+          tokens: ctx.agent.tokens,
+        }
+      : null,
+    agentReason: ctx.agentReason ?? null,
     skipped: ctx.skipped ?? [],
   };
+}
+
+function formatAgentEvent(ev) {
+  if (ev.type === 'agent_start') return `Agent（${ev.provider}）开始 · 最多 ${ev.maxSteps} 步`;
+  if (ev.type === 'agent_step') {
+    const args = ev.args && Object.keys(ev.args).length ? ` ${JSON.stringify(ev.args)}` : '';
+    const note = ev.note ? `\n      ! ${String(ev.note).replace(/\s+/g, ' ').slice(0, 160)}` : '';
+    return `  [${ev.step}] ${ev.tool}${args}${note}`;
+  }
+  if (ev.type === 'agent_tool') return `      ${ev.ok ? '→' : '×'} ${ev.note}`;
+  if (ev.type === 'agent_final') return `  ✓ 给出 ${ev.findings} 条结论，丢弃 ${ev.rejected} 条无证据结论`;
+  if (ev.type === 'agent_error') return `  × ${ev.reason}`;
+  return '';
 }
 
 export async function main(argv = process.argv.slice(2)) {
@@ -354,6 +419,98 @@ export async function main(argv = process.argv.slice(2)) {
       process.stderr.write(`${e.message}\n`);
       return 3;
     }
+  }
+
+  if (opts.cmd === 'analyze') {
+    if (!opts.project) {
+      process.stderr.write(`analyze 需要 --project <工程目录>。\n\n${HELP}`);
+      return 3;
+    }
+    if (!existsSync(opts.project)) {
+      process.stderr.write(`找不到工程目录：${opts.project}\n`);
+      return 3;
+    }
+    let bom = null;
+    if (opts.bom) {
+      if (!existsSync(opts.bom)) {
+        process.stderr.write(`找不到 BOM：${opts.bom}\n`);
+        return 3;
+      }
+      try {
+        bom = readBom(opts.bom);
+      } catch (e) {
+        process.stderr.write(`读取 BOM 失败：${e.message}\n`);
+        return 3;
+      }
+    }
+    let ctx;
+    try {
+      ctx = await analyzeTarget(opts.project, { bom });
+    } catch (e) {
+      process.stderr.write(`无法分析：${e.message}\n`);
+      return 3;
+    }
+    if (ctx.empty) {
+      process.stderr.write(`工程里没有原理图页：${opts.project}\n`);
+      return 3;
+    }
+
+    const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const provider = opts.noAi ? null : resolveProvider();
+    const human = !opts.json;
+    const say = (line) => {
+      if (human) process.stdout.write(`${line}\n`);
+    };
+    if (human) {
+      say(`板手 BoardWrench v${VERSION} · Agent 分析`);
+      say(`工程：${opts.project}`);
+      say(
+        `基线：${ctx.pages.length} 页 / ${ctx.pages.reduce((n, p) => n + p.components, 0)} 器件 / ${ctx.pages.reduce((n, p) => n + p.nets, 0)} 网络；工具已报 ${ctx.findings.length} 条`,
+      );
+      if (ctx.bom) say(`BOM：${basename(ctx.bom.file)}（匹配到 ${ctx.bomPage ?? '?'}）`);
+      say('');
+    }
+
+    let agent = null;
+    let reason = null;
+    if (!provider) {
+      reason = opts.noAi ? '已指定 --no-ai' : '未配置模型（环境变量 / ~/.pi/agent 都没有可用 provider）';
+      say(`${reason}：只输出确定性工具基线。`);
+    } else {
+      const r = await runAgent({
+        ctx,
+        provider,
+        maxSteps: opts.steps,
+        onEvent: (ev) => {
+          if (!human) return;
+          const line = formatAgentEvent(ev);
+          if (line) process.stdout.write(`${line}\n`);
+        },
+      });
+      agent = r.agent;
+      reason = r.reason;
+    }
+
+    if (agent) ctx.findings = mergeFindings(ctx.findings, agent.findings);
+    ctx.agent = agent;
+    ctx.agentReason = agent ? null : reason;
+    ctx.agentProvider = provider?.label ?? null;
+    ctx.agentModel = agent?.model ?? null;
+
+    if (opts.json) {
+      process.stdout.write(`${JSON.stringify(jsonPayload(ctx, generatedAt), null, 2)}\n`);
+      return agent ? exitCodeFor(ctx) : 2;
+    }
+
+    process.stdout.write(`\n${consoleSummary(ctx)}\n`);
+
+    const outDir = resolve(opts.out);
+    mkdirSync(outDir, { recursive: true });
+    const reportCtx = { generatedAt, version: VERSION, ...ctx, bomFile: ctx.bom?.file ?? null };
+    writeFileSync(join(outDir, 'REPORT.md'), renderMarkdown(reportCtx), 'utf8');
+    writeFileSync(join(outDir, 'REPORT.html'), renderHtml(reportCtx), 'utf8');
+    process.stdout.write(`→ ${join(outDir, 'REPORT.html')}\n`);
+    return agent ? exitCodeFor(ctx) : 2;
   }
 
   if (opts.cmd !== 'check') {

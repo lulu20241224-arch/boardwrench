@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // 一条命令跑完整演示链：CLI 退出码、报告落盘、--json、doctor、三条入口。
 // CI 用它，人和评委也用它：不依赖客户端、不联网、不花 token。
-import { spawnSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -13,6 +14,16 @@ const out = mkdtempSync(join(tmpdir(), 'bw-smoke-'));
 
 const failures = [];
 const run = (args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', timeout: 120_000 });
+// 需要假模型时不能用 spawnSync：它会阻塞本进程的事件循环，假服务器就回不了包。
+const runAsync = (args, env) =>
+  new Promise((resolve) => {
+    const child = spawn(process.execPath, [BIN, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (c) => (stdout += c));
+    child.stderr.on('data', (c) => (stderr += c));
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
 const check = (name, ok, detail = '') => {
   process.stdout.write(`${ok ? '✔' : '✘'} ${name}${detail ? `：${detail}` : ''}\n`);
   if (!ok) failures.push(name);
@@ -54,6 +65,52 @@ check('doctor 报告 node:sqlite 与检查覆盖', /node:sqlite/.test(doctor.std
 
 const bad = run(['check', '--project', join(ROOT, 'samples/fixtures')]);
 check('非工程目录退出码 3 且无调用栈', bad.status === 3 && !/\n\s+at /.test(bad.stderr));
+
+const noAgent = run(['analyze', '--project', join(ROOT, 'samples/real-01/eprj3'), '--no-ai', '--out', join(out, 'noai')]);
+check('analyze --no-ai 不假装跑过 Agent', noAgent.status === 2 && /Agent 未完成/.test(noAgent.stdout));
+check('analyze --no-ai 仍写出基线报告', existsSync(join(out, 'noai', 'REPORT.md')) && /Agent 未完成/.test(readFileSync(join(out, 'noai', 'REPORT.md'), 'utf8')));
+
+// 用本地假模型跑完整 Agent 循环：工具调用 → 证据校验 → 报告。
+// 不联网、不花钱，CI 里也能证明「模型真的在调工具」。
+const replies = [
+  JSON.stringify({ tool: 'overview', args: {} }),
+  JSON.stringify({ tool: 'run_check', args: { checks: ['CH-11'] } }),
+  JSON.stringify({
+    final: {
+      summary: '冒烟测试：CN2 悬空，先补连线。',
+      findings: [
+        { severity: 'error', checkId: 'CH-11', subject: 'CN2 没有连接', reason: '工具显示 CN2 引脚为空', evidence: [{ file: 'sch/programmer v1/P1.esch2', line: 129 }], suggestion: '补线', confidence: 'high' },
+        { severity: 'error', subject: '编造结论', reason: '不存在', evidence: [{ file: 'sch/programmer v1/P1.esch2', line: 99999 }] },
+      ],
+      unknowns: [],
+      next_steps: ['1. 补 CN2 连线'],
+    },
+  }),
+];
+let calls = 0;
+const fake = createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => (body += c));
+  req.on('end', () => {
+    const content = replies[Math.min(calls, replies.length - 1)];
+    calls += 1;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content } }], model: 'fake-model', usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }));
+  });
+});
+const port = await new Promise((r) => fake.listen(0, '127.0.0.1', () => r(fake.address().port)));
+const agent = await runAsync(['analyze', '--project', join(ROOT, 'samples/real-01/eprj3'), '--steps', '4', '--out', join(out, 'agent')], {
+  ...process.env,
+  BOARDWRENCH_AI_BASE_URL: `http://127.0.0.1:${port}/v1`,
+  BOARDWRENCH_AI_API_KEY: 'test',
+  BOARDWRENCH_AI_MODEL: 'fake-model',
+});
+await new Promise((r) => fake.close(r));
+const agentMd = existsSync(join(out, 'agent', 'REPORT.md')) ? readFileSync(join(out, 'agent', 'REPORT.md'), 'utf8') : '';
+check('Agent 循环跑通并落报告', agent.status === 1 && /## Agent 分析/.test(agentMd), `status=${agent.status}`);
+check('Agent 结论被代码验证并写入报告', /Agent 复核|AGENT/.test(agentMd));
+check('编造行号的结论被丢弃', /被丢弃的模型结论/.test(agentMd) && /行号越界/.test(agentMd));
+check('工具调用出现在报告里', /run_check/.test(agentMd) && /overview/.test(agentMd));
 
 rmSync(out, { recursive: true, force: true });
 process.stdout.write(`\n${failures.length === 0 ? '全部通过' : `${failures.length} 项失败`}\n`);
