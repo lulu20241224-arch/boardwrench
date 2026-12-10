@@ -54,17 +54,15 @@
 文件从索引移除不等于从历史移除。公开仓库前执行一次：
 
 ```bash
-# 1) 备份
-git clone --mirror . ../boardwrench-backup.git
+# 仓库自带脚本：先备份 bundle，再重写历史，最后验证没有残留
+tools/clean-history.sh
 
-# 2) 重写历史（任选其一）
-git filter-repo --path "samples/EDA测试工程.zip" --invert-paths
-# 或
-java -jar bfg.jar --delete-files "EDA测试工程.zip" .
-
-# 3) 强推（会改写 commit id，通知所有 clone 过的人重新 clone）
+# 确认输出「完成」后强推（会改写 commit id，通知所有 clone 过的人重新 clone）
 git push --force --all && git push --force --tags
 ```
+
+脚本会删除历史里的 `samples/**/*.zip|rar|7z`、`samples/_private/`、`samples/*.epro2`、`samples/*.eprj2`。
+备份 bundle 放在仓库上一级，撤销方法写在脚本输出里。
 
 如果 `real-01` 未拿到许可，把路径换成 `samples/real-01/eprj3` 与 `samples/real-01/bom` 再跑一次，
 并把 `TC5` / `TC10` 的 fixture 换成合成工程。
