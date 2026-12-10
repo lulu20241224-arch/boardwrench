@@ -1,6 +1,6 @@
 {
   "name": "boardwrench",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "读取嘉立创EDA工程，查出结构与一致性问题，给出带证据行号的问题清单和下一步动作",
   "license": "Apache-2.0",
   "type": "module",
@@ -22,7 +22,8 @@
     "verify:eprj3": "node tools/verify-eprj3.mjs samples/real-01/eprj3 e433d8c3 samples/real-01/netlist/page_programmer-v1.net",
     "web": "node bin/boardwrench-web.mjs --root samples --port 4173",
     "demo:ai": "node bin/boardwrench.mjs check --project samples/real-01/eprj3 --ai --out out/ai",
-    "boardwrench": "node bin/boardwrench-web.mjs --root samples --port 4173"
+    "boardwrench": "node bin/boardwrench-web.mjs --root samples --port 4173",
+    "inspect": "node bin/boardwrench.mjs inspect"
   },
   "files": [
     "bin",

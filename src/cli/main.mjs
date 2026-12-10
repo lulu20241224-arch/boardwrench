@@ -8,6 +8,7 @@ import { parseProtel2 } from '../format/netlist.mjs';
 import { readBom, indexByDesignator } from '../format/bom.mjs';
 import { readProject } from '../format/eprj3.mjs';
 import { buildGraphsFromProject } from '../graph/from-eprj3.mjs';
+import { analyzeTarget, inspectTarget } from '../analysis/target.mjs';
 import { resolveProvider } from '../ai/config.mjs';
 import { arbitrate } from '../ai/arbitrate.mjs';
 import { buildGraph } from '../graph/build.mjs';
@@ -29,13 +30,16 @@ const HELP = `板手 BoardWrench v${VERSION}
 用法
   boardwrench check <网表文件...> [--bom <文件>] [--ai] [--out <目录>] [--json]
   boardwrench check --project <工程目录>  [--bom <文件>] [--ai] [--out <目录>] [--json]
+  boardwrench inspect <文件或目录>
   boardwrench --help
   boardwrench --version
 
 说明
-  check 支持两种输入，跑同一套检查，输出 REPORT.md 与 REPORT.html：
+  check 支持三种输入，跑同一套检查，输出 REPORT.md 与 REPORT.html：
     · 网表文件：Protel2（嘉立创EDA 导出），不需要客户端
-    · --project：直接读 .eprj3 工程文件夹，不需要客户端、不需要先导出
+    · --project 指向 .eprj3 文件夹：直接解析记录流，不需要客户端
+    · --project 指向装着 .eprj2 / .eprj 的目录：读 SQLite 里的 v2 格式
+  inspect 只做诊断：报告每个工程文件里有没有设计数据、能不能分析
 
 选项
   --project <目录>  .eprj3 工程文件夹，直接解析（免导出）
@@ -203,6 +207,14 @@ function consoleSummary(ctx) {
       lines.push(`    ${r.meta.id} ${r.meta.title.padEnd(10, '　')} ${n === 0 ? '通过' : `${n} 条问题`} · 判定 ${r.stats.evaluated} 项${tail}`);
     }
   }
+  if (ctx.skipped && ctx.skipped.length > 0) {
+    lines.push(`跳过 ${ctx.skipped.length} 个文件：`);
+    for (const s of ctx.skipped) lines.push(`  · ${basename(s.file)}：${s.reason}`);
+  }
+  const lowCoverage = pages.filter((p) => typeof p.pinCoverage === 'number' && p.pinCoverage < 0.95);
+  if (lowCoverage.length > 0) {
+    lines.push(`注意：${lowCoverage.map((p) => `${p.label} 引脚坐标覆盖率 ${(p.pinCoverage * 100).toFixed(0)}%`).join('；')}，几何还原不完整，结论按提示级处理`);
+  }
   if (findings.length === 0) {
     lines.push(`结论：0 条问题，${summary.evaluated} 项判定通过，${summary.notEvaluated} 项因缺参数未判定`);
   } else {
@@ -234,6 +246,38 @@ export async function main(argv = process.argv.slice(2)) {
     process.stdout.write(`${VERSION}\n`);
     return 0;
   }
+  if (opts.cmd === 'inspect') {
+    if (opts.files.length !== 1) {
+      process.stderr.write('用法：boardwrench inspect <文件或目录>\n');
+      return 3;
+    }
+    try {
+      const rows = await inspectTarget(opts.files[0]);
+      for (const r of rows) {
+        if (r.error) {
+          process.stdout.write(`${r.file}\n  读取失败：${r.error}\n`);
+          continue;
+        }
+        if (r.kind === 'eprj3' || r.kind === 'epro2') {
+          process.stdout.write(`${r.file}\n  ${r.note}\n`);
+          continue;
+        }
+        const docs = Object.entries(r.docTypes || {}).map(([k, v]) => `${k === '1' ? '原理图' : k === '3' ? 'PCB' : `类型${k}`}×${v}`).join(' ') || '无';
+        process.stdout.write(
+          `${r.file}\n` +
+            `  工程名 ${r.projectName ?? '（无）'}　大小 ${(r.size / 1024).toFixed(0)}K\n` +
+            `  文档 ${r.documents}（${docs}）　库：器件 ${r.devices} 符号/封装 ${r.components}\n` +
+            `  coppers ${r.coppers}　texts ${r.texts}　历史快照 ${r.history}\n` +
+            `  结论 ${r.hasDesign ? '有设计数据，可以分析' : '没有设计数据（只剩历史快照），无法分析'}\n`,
+        );
+      }
+      return 0;
+    } catch (e) {
+      process.stderr.write(`${e.message}\n`);
+      return 3;
+    }
+  }
+
   if (opts.cmd !== 'check') {
     process.stderr.write(opts.cmd ? `未知命令：${opts.cmd}\n\n${HELP}` : HELP);
     return 3;
@@ -271,7 +315,7 @@ export async function main(argv = process.argv.slice(2)) {
     }
   }
 
-  const ctx = opts.project ? analyzeProject(opts.project, { bom }) : analyze(opts.files, { bom });
+  const ctx = opts.project ? await analyzeTarget(opts.project, { bom }) : analyze(opts.files, { bom });
   if (ctx.empty) {
     process.stderr.write(`工程里没有原理图页：${opts.project}\n`);
     return 3;

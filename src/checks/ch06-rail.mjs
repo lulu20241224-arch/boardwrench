@@ -23,6 +23,17 @@ export function run(graph) {
   let evaluated = 0;
   let notEvaluated = 0;
 
+  // 判断"谁在供电"要靠引脚功能名（VOUT/VBUS/SW）。v2 工程的符号引脚只有编号没有名字，
+  // 这种情况下任何结论都会是误报，直接记未判定。
+  const pins = graph.nets.flatMap((n) => n.pins);
+  const named = pins.filter((p) => p.symbolPin && p.symbolPin.trim()).length;
+  if (pins.length > 0 && named / pins.length < 0.2) {
+    return {
+      findings,
+      stats: { evaluated: 0, notEvaluated: graph.nets.filter((n) => isRailName(n.name)).length, note: '引脚没有功能名，无法判断供电源' },
+    };
+  }
+
   const push = (severity, subject, reason, evidence, suggestion, fp) =>
     findings.push({ checkId: meta.id, severity, title: meta.title, subject, reason, evidence, suggestion, possibleFalsePositive: fp });
 

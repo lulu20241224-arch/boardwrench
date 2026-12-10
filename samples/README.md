@@ -10,6 +10,13 @@
 
 `min-01` / `min-02` 是 0 器件的最小工程，验证结构；`real-01` 是真实工程，提供器件、网络与立创参数，够跑检查。
 
+## EDA测试工程（用户提供，未进仓库）
+
+8 个 `.eprj2`（SQLite 单文件工程）。**只有 `蓝牙音响.eprj2` 带设计数据**（1 张原理图 + 1 块 PCB + 91 条库条目），
+其余 7 个的 `documents` / `coppers` / `texts` 三张表都是空的，只剩 `history_data` 历史快照 —— 客户端打开也是空工程。
+
+用 `npm run inspect samples/EDA测试工程` 可以逐文件核对。这批文件约 31MB 且未确认许可，`.gitignore` 已排除。
+
 `_private/` 与 `samples/*.epro2`、`samples/*.eprj2` 已在 `.gitignore` 里排除：原始二进制含作者账号信息且体积大。`real-01` 只保留导出的网表文本。
 
 ## 一个 `.eprj3` 工程最少需要什么

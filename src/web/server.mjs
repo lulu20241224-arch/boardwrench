@@ -6,6 +6,8 @@ import { join, resolve, relative, sep, basename, dirname } from 'node:path';
 import { homedir } from 'node:os';
 
 import { analyzeProject } from '../cli/main.mjs';
+import { analyzeTarget, detectKind } from '../analysis/target.mjs';
+import { inspectEprj2 } from '../format/eprj2.mjs';
 import { checks } from '../checks/index.mjs';
 import { resolveProvider } from '../ai/config.mjs';
 import { arbitrate } from '../ai/arbitrate.mjs';
@@ -60,14 +62,33 @@ function readBody(req) {
   });
 }
 
-/** 目录里有没有 .eprj3 清单；有就返回它的名字 */
+/** 目录里有没有工程（.eprj3 清单 或 .eprj2/.eprj 文件）；有就返回它的名字 */
 export function manifestOf(dir) {
   try {
-    const name = readdirSync(dir).find((n) => n.endsWith('.eprj3'));
-    return name ? name.replace(/\.eprj3$/, '') : null;
+    const names = readdirSync(dir);
+    const m = names.find((n) => n.endsWith('.eprj3'));
+    if (m) return m.replace(/\.eprj3$/, '');
+    const e2 = names.filter((n) => /\.(eprj2|eprj)$/i.test(n)).sort();
+    if (e2.length === 1) return e2[0].replace(/\.(eprj2|eprj)$/i, '');
+    if (e2.length > 1) return basename(dir);
+    return null;
   } catch {
     return null;
   }
+}
+
+async function countEprj2Pages(dir) {
+  let n = 0;
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!/\.(eprj2|eprj)$/i.test(name)) continue;
+      const d = await inspectEprj2(join(dir, name));
+      n += (d.docTypes?.['1'] ?? 0) || 0;
+    }
+  } catch {
+    /* 忽略 */
+  }
+  return n;
 }
 
 function countPages(dir) {
@@ -104,10 +125,12 @@ export function findProjects(root) {
     } catch {
       return;
     }
-    if (names.some((n) => n.endsWith('.eprj3'))) {
-      out.push(resolve(dir));
-      return;
-    }
+    // 有 .eprj3 清单，或者装着 .eprj2/.eprj，都算一个工程目录
+    // 有 .eprj3 清单，或者装着 .eprj2/.eprj，都算一个工程目录；但仍继续往下找，避免父目录挡住子工程
+    // 根目录本身不算工程（它只是扫描起点），只在子目录里找
+    const isProject =
+      names.some((n) => n.endsWith('.eprj3')) || names.some((n) => /\.(eprj2|eprj)$/i.test(n));
+    if (isProject && depth > 0) out.push(resolve(dir));
     if (depth >= 3) return;
     for (const n of names) {
       if (n.startsWith('.') || n === 'node_modules') continue;
@@ -188,6 +211,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         exists,
         valid: Boolean(manifest),
         pages: exists && manifest ? countPages(p.path) : 0,
+        format: exists ? detectKind(p.path).kind : null,
         lastOpenedAt: p.lastOpenedAt ?? null,
       });
     }
@@ -202,6 +226,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         exists: true,
         valid: true,
         pages: countPages(abs),
+        format: detectKind(abs).kind,
         lastOpenedAt: null,
       });
     }
@@ -215,6 +240,16 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     return items;
   };
 
+  /** 给还没算页数的条目补上页数（.eprj2 目录要读诊断） */
+  const withPages = async (items) => {
+    for (const it of items) {
+      if (!it.exists) continue;
+      const kind = detectKind(it.path);
+      if (kind.kind === 'eprj2' && it.pages === 0) it.pages = await countEprj2Pages(it.path);
+    }
+    return items;
+  };
+
   /** 校验并返回工程绝对路径 */
   const resolveProject = (id) => {
     if (!id) throw new Error('缺少工程 id');
@@ -223,7 +258,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     const inRoot = abs === rootAbs || abs.startsWith(rootAbs + sep);
     if (!known && !inRoot) throw new Error('这个工程没有登记，也不是启动目录下的工程');
     if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error('工程目录不存在');
-    if (!manifestOf(abs)) throw new Error('这个目录里没有 .eprj3 工程清单');
+    if (!manifestOf(abs)) throw new Error('这个目录里既没有 .eprj3 清单，也没有 .eprj2 工程文件');
     return abs;
   };
 
@@ -268,7 +303,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     }
 
     if (req.method === 'GET' && p === '/api/projects') {
-      json(res, 200, { projects: listProjects(), lastId: store.lastPath ?? null });
+      json(res, 200, { projects: await withPages(listProjects()), lastId: store.lastPath ?? null });
       return;
     }
 
@@ -279,7 +314,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
       const abs = resolve(raw);
       if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error('目录不存在');
       const manifest = manifestOf(abs);
-      if (!manifest) throw new Error('这个目录里没有 .eprj3 工程清单（应该有一个 xxx.eprj3 文件）');
+      if (!manifest) throw new Error('这个目录里既没有 .eprj3 清单，也没有 .eprj2 工程文件');
       const { project } = addProject(store, abs);
       touchProject(store, project.path);
       persist();
@@ -293,6 +328,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
           exists: true,
           valid: true,
           pages: countPages(project.path),
+          format: detectKind(project.path).kind,
           lastOpenedAt: project.lastOpenedAt,
         },
       });
@@ -303,7 +339,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
       const body = await readBody(req);
       const removed = removeProject(store, String(body.id ?? ''));
       if (removed) persist();
-      json(res, 200, { removed, projects: listProjects() });
+      json(res, 200, { removed, projects: await withPages(listProjects()) });
       return;
     }
 
@@ -350,7 +386,8 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     if (req.method === 'POST' && p === '/api/check') {
       const body = await readBody(req);
       const abs = resolveProject(body.id ?? body.path);
-      const ctx = analyzeProject(abs);
+      const kind = detectKind(abs).kind;
+      const ctx = kind === 'eprj3' ? analyzeProject(abs) : await analyzeTarget(abs);
       const projectName = manifestOf(abs) || basename(abs);
       const reports = writeReports(ctx, projectName);
       json(res, 200, {
@@ -361,7 +398,9 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         totalNets: ctx.pages.reduce((n, x) => n + x.nets, 0),
         findings: ctx.findings,
         summary: ctx.summary,
-        problems: ctx.project?.problems ?? [],
+        problems: ctx.project?.problems ?? (ctx.graphs ?? []).flatMap((g) => g.problems ?? []),
+        skipped: ctx.skipped ?? [],
+        format: kind,
         tree: projectTree(abs, ctx.findings),
       });
       return;
@@ -370,7 +409,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     if (req.method === 'POST' && p === '/api/chat') {
       const body = await readBody(req);
       const abs = resolveProject(body.id ?? body.path);
-      const ctx = analyzeProject(abs);
+      const ctx = detectKind(abs).kind === 'eprj3' ? analyzeProject(abs) : await analyzeTarget(abs);
       const send = sse(res);
       send({ type: 'status', text: `已读取 ${ctx.pages.length} 页` });
       try {
@@ -394,7 +433,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     if (req.method === 'POST' && p === '/api/arbitrate') {
       const body = await readBody(req);
       const abs = resolveProject(body.id ?? body.path);
-      const ctx = analyzeProject(abs);
+      const ctx = detectKind(abs).kind === 'eprj3' ? analyzeProject(abs) : await analyzeTarget(abs);
       const send = sse(res);
       try {
         const { findings, stats } = await arbitrate(ctx.findings, {
@@ -415,7 +454,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     if (req.method === 'GET' && p === '/api/report') {
       const abs = resolveProject(url.searchParams.get('id'));
       const format = url.searchParams.get('format') === 'md' ? 'md' : 'html';
-      const ctx = analyzeProject(abs);
+      const ctx = detectKind(abs).kind === 'eprj3' ? analyzeProject(abs) : await analyzeTarget(abs);
       const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
       const payload = { generatedAt, version: VERSION, inputs: ctx.inputs, results: ctx.results, findings: ctx.findings, summary: ctx.summary };
       const body = format === 'md' ? renderMarkdown(payload) : renderHtml(payload);

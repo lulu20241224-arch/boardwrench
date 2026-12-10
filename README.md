@@ -38,8 +38,11 @@
 ## 屏 3 · 怎么用
 
 ```bash
-# 模式一：直接读工程文件夹（推荐，不需要客户端）
-node bin/boardwrench.mjs check --project <工程.eprj3 目录> [--bom <BOM>] [--out <目录>]
+# 模式一：直接读工程（.eprj3 文件夹，或装着 .eprj2 的目录）
+node bin/boardwrench.mjs check --project <工程目录> [--bom <BOM>] [--out <目录>]
+
+# 只诊断：这些文件里到底有没有设计数据
+node bin/boardwrench.mjs inspect <文件或目录>
 
 # 模式二：读导出的网表
 node bin/boardwrench.mjs check <网表文件...> [--bom <BOM>] [--out <目录>] [--json]

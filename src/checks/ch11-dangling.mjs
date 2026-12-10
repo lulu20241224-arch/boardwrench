@@ -10,6 +10,10 @@ export const meta = {
 export function run(graph) {
   const findings = [];
   let evaluated = 0;
+  // 几何还原的置信度。v2 工程按坐标吸附重建，覆盖率通常不到 100%，
+  // 这时"器件完全未连接"可能是还原不全造成的，不能直接判成必须修。
+  const coverage = graph.pinCoverage ?? 1;
+  const lowConfidence = coverage < 0.95;
 
   const push = (severity, subject, reason, evidence, suggestion, fp) =>
     findings.push({ checkId: meta.id, severity, title: meta.title, subject, reason, evidence, suggestion, possibleFalsePositive: fp });
@@ -19,14 +23,16 @@ export function run(graph) {
     evaluated += 1;
     if (c.nets.length === 0) {
       push(
-        'error',
+        lowConfidence ? 'warn' : 'error',
         `器件 ${c.designator} 完全未连接`,
         `该器件在本页网表中没有出现在任何网络里，引脚全部悬空`,
         [
           { file: graph.file, line: c.line, text: `器件 ${c.designator}（${c.parttype || '无型号'}）` },
         ],
         '在原理图里把它的引脚连到网络；若不打算贴，标 DNP 或从 BOM 移除',
-        '若该器件只在另一张图页上使用，本页报错属于误报（跨页连接不体现在单页网表里）',
+        (lowConfidence
+          ? `本页引脚坐标覆盖率只有 ${(coverage * 100).toFixed(0)}%，可能是几何还原不完整，先用客户端确认`
+          : '若该器件只在另一张图页上使用，本页报错属于误报（跨页连接不体现在单页网表里）'),
       );
     }
   }
