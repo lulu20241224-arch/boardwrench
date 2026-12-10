@@ -475,6 +475,12 @@ async function runAgentStream(id) {
           node.querySelector('.rname').textContent = ev.data.project;
           node.querySelector('.rmeta').textContent = ev.data.pages.length + ' 页 · ' + ev.data.totalComponents + ' 器件 · ' + ev.data.totalNets + ' 网络';
           add('工具基线：' + ev.data.findings.length + ' 条问题 · ' + ev.data.coverage.evaluated + ' 项有结论 · ' + ev.data.coverage.notEvaluated + ' 项未判定', 'dim');
+        } else if (ev.type === 'client_export_start') {
+          add('客户端导出：' + (ev.source || '') + '（documents 为空，使用客户端重建画布）…', 'dim');
+        } else if (ev.type === 'client_export_done') {
+          add('已导出 ' + ev.pages + ' 页' + (ev.bom ? ' + BOM' : '') + ' → ' + (ev.outDir || ''), 'ok');
+        } else if (ev.type === 'client_export_cached') {
+          add('客户端导出缓存命中：' + ev.pages + ' 页', 'dim');
         } else if (ev.type === 'agent_start') {
           add('Agent 启动（' + ev.provider + '），最多 ' + ev.maxSteps + ' 步', 'dim');
         } else if (ev.type === 'agent_step') {
@@ -509,6 +515,7 @@ function renderResult(d, id) {
   state.results += 1;
   const errs = d.findings.filter((f) => f.severity === 'error').length;
   const warns = d.findings.filter((f) => f.severity === 'warn').length;
+  const empty = !d.pages || d.pages.length === 0;
   const time = new Date().toTimeString().slice(0, 5);
 
   const pages = d.pages.map((p) => p.label || '').filter(Boolean);
@@ -516,13 +523,21 @@ function renderResult(d, id) {
   const node = el('<section class="res">'
     + '<header><span class="rname">' + esc(d.project) + '</span>'
     + '<span class="rmeta" title="' + esc(pages.join(' / ')) + '">' + d.pages.length + ' 页 · ' + d.totalComponents + ' 器件 · ' + d.totalNets + ' 网络</span>'
-    + (errs ? '<span class="badge err">' + errs + ' 必须修</span>' : '')
-    + (warns ? '<span class="badge warn">' + warns + ' 需确认</span>' : '')
-    + (d.agent && d.agent.findings.length ? '<span class="badge grey">Agent 结论 ' + d.agent.findings.length + ' 条</span>' : '')
-    + (!errs && !warns && cov.notEvaluated > 0 ? '<span class="badge grey">有未判定项，待补数据</span>' : '')
-    + (!errs && !warns && !cov.notEvaluated && !(d.agent && d.agent.findings.length) ? '<span class="badge ok">没有发现问题</span>' : '')
+    + (empty ? '<span class="badge err">未解析到设计数据</span>' : '')
+    + (!empty && errs ? '<span class="badge err">' + errs + ' 必须修</span>' : '')
+    + (!empty && warns ? '<span class="badge warn">' + warns + ' 需确认</span>' : '')
+    + (!empty && d.agent && d.agent.findings.length ? '<span class="badge grey">Agent 结论 ' + d.agent.findings.length + ' 条</span>' : '')
+    + (!empty && !errs && !warns && cov.notEvaluated > 0 ? '<span class="badge grey">有未判定项，待补数据</span>' : '')
+    + (!empty && !errs && !warns && !cov.notEvaluated && !(d.agent && d.agent.findings.length) ? '<span class="badge ok">没有发现问题</span>' : '')
     + '<span class="rtime">' + time + '</span></header>'
-    + '<div class="body"><div class="summary">判定 <b>' + cov.evaluated + '</b> 项，未判定 <b>' + cov.notEvaluated + '</b> 项。'
+    + '<div class="body">'
+    + (d.clientExport ? '<div class="summary dim">网表由客户端导出：' + esc(d.clientExport.source || '') + '（' + d.clientExport.pages + ' 页' + (d.clientExport.bom ? ' + BOM' : '') + '）' + (d.clientExport.cached ? ' · 缓存' : '') + '</div>' : '')
+    + (empty
+        ? '<div class="agentbox skip"><b>没有解析到任何原理图页</b>，所以不是「没有问题」。<br>'
+          + esc((d.skipped || []).map((x) => x.reason).filter(Boolean).join('；') || d.agentReason || '这个文件里没有可读取的设计数据。')
+          + '<br>可以：① 确认工程是否已完整下载/保存；② 用嘉立创EDA客户端打开后另存为 .eprj3；③ 导出 Protel2 网表后直接分析 .net。</div>'
+        : '')
+    + '<div class="summary">判定 <b>' + cov.evaluated + '</b> 项，未判定 <b>' + cov.notEvaluated + '</b> 项。'
     + (cov.notEvaluated > 0 ? '<span style="color:var(--warn)">未判定是缺数据，不等于通过。</span>' : '')
     + (d.bomPage ? '　BOM 已配到 <b>' + esc(d.bomPage) + '</b>' : (d.autoBoms && d.autoBoms.length ? '　发现 BOM 但未匹配到本页' : '　未找到 BOM，CH-01/CH-03 无法判定'))
     + (d.problems && d.problems.length ? '　解析提示：' + esc(d.problems.slice(0,2).map((x)=>x.message).join('；')) : '')
@@ -530,6 +545,12 @@ function renderResult(d, id) {
     + '<div class="follow"><input placeholder="追问这个工程，例如：哪个最该先修？CN2 该怎么改？"><button class="ask">问</button><button class="arb">误报仲裁</button></div>'
     + '<div class="answers"></div></div></section>');
   node.dataset.slug = d.reports ? d.reports.slug : '';
+  if (empty) {
+    const follow = node.querySelector('.follow');
+    if (follow) follow.style.display = 'none';
+    const cards0 = node.querySelector('.cards');
+    if (cards0) cards0.style.display = 'none';
+  }
 
   // Agent 结论（报告的主内容），工具基线卡片在下面
   if (d.agent) {

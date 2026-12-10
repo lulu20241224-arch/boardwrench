@@ -9,6 +9,7 @@ import { buildGraphsFromEprj2 } from '../graph/from-eprj2.mjs';
 import { runAll } from '../checks/index.mjs';
 import { readBom, indexByDesignator } from '../format/bom.mjs';
 import { parseProtel2 } from '../format/netlist.mjs';
+import { clientAvailable, exportWithClient, exportDirFor } from '../client/lceda.mjs';
 import { buildGraph } from '../graph/build.mjs';
 
 const EPRJ2 = /\.(eprj2|eprj)$/i;
@@ -165,7 +166,40 @@ export async function analyzeTarget(target, ctx = {}) {
       const explicit = ctx.boms ?? (ctx.bom ? [ctx.bom] : []);
       const auto = explicit.length === 0 ? readBomFiles(findBomFiles(dir)) : [];
       const r = await analyzeEprj2(dir, [basename(target)], { ...ctx, boms: explicit.length ? explicit : auto });
-      return { ...r, kind: 'eprj2', selectedFile: target, autoBoms: auto.map((b) => b.file) };
+      const base = { ...r, kind: 'eprj2', selectedFile: target, autoBoms: auto.map((b) => b.file) };
+      if (base.pages.length > 0) return base;
+      if (!base.mayNeedClient) return base;
+
+      // documents 为空：这类 .eprj2 是云端/历史快照落盘，客户端打开后仍能重建画布。
+      // 单个文件默认尝试客户端导出；--no-client 可关掉。
+      if (ctx.client === false) {
+        base.skipped.push({ file: target, reason: '文件里没有 documents（只有历史快照）；已用 --no-client 禁止客户端导出' });
+        return base;
+      }
+      if (!clientAvailable()) {
+        base.skipped.push({
+          file: target,
+          reason: '文件里没有 documents（只有历史快照）。本机没找到嘉立创EDA客户端；装客户端后可用它导出网表，或手动导出 Protel2 网表再分析',
+        });
+        return base;
+      }
+      try {
+        const baseDir = ctx.exportsDir ?? join(process.cwd(), '.boardwrench', 'exports');
+        const outDir = exportDirFor(target, baseDir);
+        const exp = exportWithClient(target, { outDir, onEvent: ctx.onEvent ?? (() => {}) });
+        const exported = await analyzeTarget(outDir, { ...ctx, client: false, boms: undefined, bom: null });
+        return {
+          ...exported,
+          kind: 'eprj2',
+          selectedFile: target,
+          sourceFile: target,
+          clientExport: exp,
+          autoBoms: exp.bom ? [join(outDir, exp.bom)] : [],
+        };
+      } catch (e) {
+        base.skipped.push({ file: target, reason: `文件里没有 documents；客户端导出失败：${String(e.message ?? e).slice(0, 200)}` });
+        return base;
+      }
     }
     if (kind.kind === 'netlist') {
       const dir = dirname(target);
@@ -205,7 +239,7 @@ export async function analyzeTarget(target, ctx = {}) {
     const graphs = [];
     let evaluated = 0;
     let notEvaluated = 0;
-    let bomUsed = explicit[0] ?? null;
+    let bomUsed = explicit[0] ?? auto[0] ?? null;
     for (const name of kind.files) {
       const file = join(target, name);
       const r = analyzeNetlistFile(file, { ...ctx, bom: bomUsed });
@@ -228,7 +262,7 @@ export async function analyzeTarget(target, ctx = {}) {
       summary: { evaluated, notEvaluated },
       graphs,
       bom: bomUsed,
-      bomPage: null,
+      bomPage: bomUsed ? (pages[0]?.label ?? null) : null,
       skipped: [],
       autoBoms: auto.map((b) => b.file),
     });
@@ -237,6 +271,12 @@ export async function analyzeTarget(target, ctx = {}) {
   const explicit = ctx.boms ?? (ctx.bom ? [ctx.bom] : []);
   const auto = explicit.length === 0 ? readBomFiles(findBomFiles(target)) : [];
   const r = await analyzeEprj2(target, kind.files, { ...ctx, boms: explicit.length ? explicit : auto });
+  if (r.pages.length === 0 && r.skipped.length > 0 && clientAvailable() && ctx.client !== false) {
+    r.skipped.push({
+      file: target,
+      reason: '这些 .eprj2 的 documents 为空；请直接选择单个文件，工具会用客户端逐个导出（或在客户端里导出 Protel2 网表）',
+    });
+  }
   return { ...r, autoBoms: auto.map((b) => b.file) };
 }
 
@@ -257,7 +297,15 @@ async function analyzeEprj2(dir, names, ctx = {}) {
       continue;
     }
     if (!project.hasDesign) {
-      out.skipped.push({ file, reason: '文件里没有设计数据（documents / coppers / texts 都是空的，只剩历史快照）' });
+      const history = project.tables?.history_data ?? 0;
+      out.skipped.push({
+        file,
+        needsClient: history > 0,
+        reason: history > 0
+          ? `文件里没有 documents（只剩 ${history} 条历史快照）；这类 .eprj2 需要客户端重建画布后再导出网表`
+          : '文件里没有设计数据（documents / coppers / texts 都是空的）',
+      });
+      if (history > 0) out.mayNeedClient = true;
       continue;
     }
 

@@ -393,6 +393,8 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         summary: ctx.summary,
         bomFile: ctx.bom?.file ?? null,
         bomPage: ctx.bomPage ?? null,
+        clientExport: ctx.clientExport ?? null,
+        skipped: ctx.skipped ?? [],
         agent: ctx.agent ?? null,
         agentReason: ctx.agentReason ?? null,
       };
@@ -408,12 +410,17 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
   };
 
   /** 统一的「分析一个路径」入口：目录或单个文件；自动带上旁边现成的 BOM */
-  const analyzeDir = async (abs) => {
+  const analyzeDir = async (abs, opts = {}) => {
     const kind = detectKind(abs).kind;
     const baseDir = statSync(abs).isDirectory() ? abs : dirname(abs);
     const boms = readBomFiles(findBomFiles(baseDir));
-    const ctx = await analyzeTarget(abs, { boms });
-    return { kind, ctx, boms };
+    const ctx = await analyzeTarget(abs, {
+      boms,
+      exportsDir: join(homeDir, 'exports'),
+      client: opts.client,
+      onEvent: opts.onEvent ?? (() => {}),
+    });
+    return { kind, ctx, boms, sourceAbs: abs };
   };
 
   const handler = async (req, res) => {
@@ -607,11 +614,13 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         totalNets: ctx.pages.reduce((n, x) => n + x.nets, 0),
         findings: ctx.findings,
         summary: ctx.summary,
+        empty: (ctx.pages ?? []).length === 0,
         statuses: results.map((r) => ({ id: r.meta.id, status: statusOf(r).key, label: statusOf(r).label })),
         coverage: coverageOf(results),
         catalog: coverageReport(results),
         bomFile: ctx.bom?.file ?? null,
         bomPage: ctx.bomPage ?? null,
+        clientExport: ctx.clientExport ?? null,
         autoBoms: boms.map((b) => b.file),
         problems: ctx.project?.problems ?? (ctx.graphs ?? []).flatMap((g) => g.problems ?? []),
         skipped: ctx.skipped ?? [],
@@ -625,8 +634,8 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
       const body = await readBody(req);
       const abs = resolveProject(body.id ?? body.path);
       const projectName = manifestOf(abs) || basename(abs);
-      const { kind, ctx, boms } = await analyzeDir(abs);
       const send = sse(res);
+      const { kind, ctx, boms } = await analyzeDir(abs, { onEvent: (ev) => send(ev) });
 
       const basePayload = () => ({
         project: projectName,
@@ -640,6 +649,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         catalog: coverageReport(ctx.results ?? []),
         bomFile: ctx.bom?.file ?? null,
         bomPage: ctx.bomPage ?? null,
+        clientExport: ctx.clientExport ?? null,
         autoBoms: boms.map((b) => b.file),
         problems: ctx.project?.problems ?? (ctx.graphs ?? []).flatMap((g) => g.problems ?? []),
         skipped: ctx.skipped ?? [],
@@ -653,6 +663,14 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
 
       let agent = null;
       let reason = null;
+      if ((ctx.pages ?? []).length === 0) {
+        reason = '没有解析到任何原理图页（不是“没有问题”）';
+        send({ type: 'agent_skipped', reason });
+        const reports = writeReports(ctx, projectName);
+        send({ type: 'done', data: { ...basePayload(), empty: true, agent: null, agentReason: reason, reports } });
+        res.end();
+        return;
+      }
       if (!ai) {
         reason = '未配置模型：本次只有确定性工具基线，不是 Agent 分析';
         send({ type: 'agent_skipped', reason });
@@ -754,6 +772,8 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         summary: ctx.summary,
         bomFile: ctx.bom?.file ?? null,
         bomPage: ctx.bomPage ?? null,
+        clientExport: ctx.clientExport ?? null,
+        skipped: ctx.skipped ?? [],
         agent: ctx.agent ?? null,
         agentReason: ctx.agentReason ?? null,
       };

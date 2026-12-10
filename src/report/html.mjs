@@ -43,9 +43,9 @@ td.num{font-variant-numeric:tabular-nums}
 footer{margin-top:44px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
 `;
 
-function findingsHtml(findings) {
+function findingsHtml(findings, empty = false) {
   if (findings.length === 0) {
-    return '<p class="pass">没有发现问题。</p>';
+    return empty ? '<p class="muted">没有可分析的结论（未解析到设计图页）。</p>' : '<p class="pass">没有发现问题。</p>';
   }
   return findings
     .map(
@@ -73,6 +73,7 @@ export function renderHtml(ctx) {
   const coverage = coverageOf(results);
   const catalog = coverageReport(results);
   const tally = summarizeResults(results);
+  const empty = (inputs ?? []).length === 0;
 
   const rows = results
     .map((r) => {
@@ -90,9 +91,12 @@ export function renderHtml(ctx) {
 <h1>板手 BoardWrench 检查报告</h1>
 <p class="meta">生成于 ${esc(generatedAt)} · 工具版本 ${esc(version)}</p>
 <p class="meta">输入：${inputs.map((i) => `<code>${esc(relPath(i.file))}</code> ${i.components} 器件 / ${i.nets} 网络`).join('　')}</p>
+${ctx.clientExport ? `<p class="meta">客户端导出：<code>${esc(ctx.clientExport.source)}</code>（${ctx.clientExport.pages.length} 页${ctx.clientExport.bom ? ' + BOM' : ''}；documents 为空时由客户端重建画布导出网表）</p>` : ''}
 ${ctx.bomFile ? `<p class="meta">BOM：<code>${esc(relPath(ctx.bomFile))}</code>${ctx.bomPage ? `（匹配到「${esc(ctx.bomPage)}」）` : ''}</p>` : ''}
 <p class="meta">检查覆盖：${catalog.implemented.length}/${catalog.total} 条已实现 · 本轮 ${coverage.evaluated} 项有结论 · ${coverage.notEvaluated} 项未判定</p>
 <p class="meta">各检查状态：通过 ${tally.pass} · 部分未判定 ${tally.partial} · 未判定 ${tally.unknown} · 不适用 ${tally.na} · 有问题 ${tally.issues}</p>
+
+${empty ? `<div class="card error"><h3>没有解析到任何原理图页<span class="tag">不是「没有问题」</span></h3><div class="why">${(ctx.skipped ?? []).map((s) => esc(s.reason)).join('<br>') || '这个文件里没有可读取的设计数据。'}</div><div class="label">可以做什么</div><div>① 确认工程是否已完整下载/保存；② 用嘉立创EDA客户端打开后另存为 .eprj3；③ 导出 Protel2 网表后直接分析 .net。</div></div>` : ''}
 
 <div class="chips">
   ${errs > 0 ? `<span class="chip err"><b>${errs}</b> 条必须修</span>` : '<span class="chip ok">没有必须修的问题</span>'}
@@ -112,7 +116,7 @@ ${ctx.agent.rejected.length ? `<div class="label">被丢弃的模型结论</div>
 </div>` : ctx.agentReason ? `<h2>Agent 分析</h2><p class="meta">Agent 未完成：${esc(ctx.agentReason)}。下面是确定性工具基线，<b>不等于 Agent 分析</b>。</p>` : ''}
 
 <h2>逐条问题</h2>
-${findingsHtml(findings)}
+${findingsHtml(findings, empty)}
 
 <h2>检查明细</h2>
 <table>

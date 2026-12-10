@@ -17,7 +17,7 @@
 输出  每条结论带位号、文件 + 行号、判据、下一步；拿不到证据的结论会被丢弃并计数
 ```
 
-**当前状态：v0.9.1。已实现 **8/13** 条工具；Agent 循环、证据闸门、工具轨迹、无模型降级都已跑通。
+**当前状态：v0.9.2。已实现 **8/13** 条工具；Agent 循环、证据闸门、工具轨迹、无模型降级都已跑通。
 
 两条入口：
 
@@ -27,6 +27,11 @@
 | `check --project <工程>` | 确定性基线，不推理 | 否 | CI、离线、给 Agent 当工具底座 |
 
 **没有模型时不假装。** `analyze` 仍会输出工具基线，但明确写「Agent 未完成」，退出码 2。
+
+**有些 `.eprj2` 的 documents 是空的**（只有历史快照，常见于云端工程/另存文件）。直接读库只能得到 0 页；这时选单个文件会自动调用本机 `lceda-pro`：
+复制到临时目录 → `open --headless` → 逐页 `openDocument + waitForAllDocsConsistent` → 导出 Protel2 网表 + BOM → 用同一套检查分析。
+导出缓存在 `out/exports/<名字>-<hash>/`（Web 在 `.boardwrench/exports/`），带 `provenance.json`；`--no-client` 可关闭。
+**解析不到图页时报告会明确写「没有解析到任何原理图页」，不会显示成「没有发现问题」。**
 
 ### 它和「跑一遍固定规则」不一样
 
@@ -89,10 +94,10 @@ summary  programmer v1/P1 是未接线的早期版本：CN2 排针完全悬空�
 
 ```bash
 # 主入口：Agent 分析（需要模型；零配置读本机 ~/.pi/agent）
-node bin/boardwrench.mjs analyze --project <目录或文件> [--steps 7] [--bom <BOM>] [--out <目录>]
+node bin/boardwrench.mjs analyze --project <目录或文件> [--steps 7] [--bom <BOM>] [--client|--no-client] [--out <目录>]
 
 # 只要确定性基线：不出网、不花 token
-node bin/boardwrench.mjs check   --project <目录或文件> [--bom <BOM>] [--out <目录>] [--json]
+node bin/boardwrench.mjs check   --project <目录或文件> [--bom <BOM>] [--client|--no-client] [--out <目录>] [--json]
 
 # 环境自检：Node / node:sqlite / 模型 / 已实现检查 / 下一步
 node bin/boardwrench.mjs doctor
@@ -115,7 +120,7 @@ Agent 未完成：未配置模型
 ### 演示
 
 ```bash
-npm test          # 162 项，不联网、不花 token
+npm test          # 165 项，不联网、不花 token
 npm run smoke     # 23 项演示链，其中包括用假模型跑通完整 Agent 循环
 npm run boardwrench
 ```
@@ -191,7 +196,7 @@ Agent 启动（deepseek-v4.1-flash），最多 7 步
 npm test
 ```
 
-162 项，约 15 秒，不需要客户端 / 网络 / API Key：
+165 项，约 20 秒；不需要客户端 / 网络 / API Key。本机装了 `lceda-pro` 时会额外跑一次真实导出集成，没装就自动 skip：
 
 | 测试 | 作用 |
 |---|---|
@@ -208,6 +213,7 @@ npm test
 | `TC11-report` | 清单/注册表/README 一致、五态、退出码、未判定不写成通过 |
 | `TC12-values` | `4R7=4.7R`、`VCC_5V→5V`、信号名不当电源轨 |
 | `TC13-agent` | **Agent 契约**：工具循环、证据丢弃、不能删基线、可升级严重度、步数收尾、无模型降级、Web SSE |
+| `TC14-empty` | 空 `.eprj2` 不能显示「没有发现问题」；客户端导出（有客户端时）真实跑一遍 |
 | `CH-00/01/03/06/07/08/09/11-*` | 每条工具的正例与反例 |
 
 ## 内部文档
@@ -216,6 +222,7 @@ npm test
 |---|---|
 | [`docs/checks.md`](docs/checks.md) | 13 条检查的唯一来源，含判据与误报防护 |
 | [`docs/ai-layer.md`](docs/ai-layer.md) | Agent 循环、工具、证据闸门、成本 |
+| [`src/client/lceda.mjs`](src/client/lceda.mjs) | 客户端导出：documents 为空的 .eprj2 如何重建网表 |
 | [`docs/cli.md`](docs/cli.md) | 入口设计与实现状态 |
 | [`docs/constraints.md`](docs/constraints.md) | 约束库 schema（当前只有 I2C 地址表） |
 | [`docs/verification.md`](docs/verification.md) | 技术验证记录（对账、旋转方向、坐标吸附） |

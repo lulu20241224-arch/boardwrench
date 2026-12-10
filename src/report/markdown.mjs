@@ -13,6 +13,7 @@ export function renderMarkdown(ctx) {
   const coverage = coverageOf(results);
   const catalog = coverageReport(results);
   const tally = summarizeResults(results);
+  const empty = (inputs ?? []).length === 0;
   const out = [];
 
   out.push('# 板手 BoardWrench 检查报告');
@@ -20,6 +21,9 @@ export function renderMarkdown(ctx) {
   out.push(`- 生成时间：${generatedAt}`);
   out.push(`- 工具版本：${version}`);
   out.push(`- 输入：${inputs.map((i) => `\`${relPath(i.file)}\`（${i.components} 器件 / ${i.nets} 网络）`).join('、')}`);
+  if (ctx.clientExport) {
+    out.push(`- 客户端导出：\`${ctx.clientExport.source}\`（${ctx.clientExport.pages.length} 页${ctx.clientExport.bom ? ' + BOM' : ''}；documents 为空时由客户端重建画布导出网表）`);
+  }
   if (ctx.bomFile) out.push(`- BOM：\`${relPath(ctx.bomFile)}\`${ctx.bomPage ? `（匹配到「${ctx.bomPage}」）` : ''}`);
   out.push(`- 检查覆盖：${catalog.implemented.length}/${catalog.total} 条已实现；本轮 ${coverage.evaluated} 项有结论，${coverage.notEvaluated} 项因缺参数未判定`);
   out.push(`- 各检查状态：通过 ${tally.pass} · 部分未判定 ${tally.partial} · 未判定 ${tally.unknown} · 不适用 ${tally.na} · 有问题 ${tally.issues}`);
@@ -27,7 +31,13 @@ export function renderMarkdown(ctx) {
 
   out.push('## 结论');
   out.push('');
-  if (findings.length === 0) {
+  if (empty) {
+    out.push('**没有解析到任何原理图页——这不代表没有问题。**');
+    out.push('');
+    for (const sk of ctx.skipped ?? []) out.push(`- ${sk.reason}`);
+    out.push('');
+    out.push('可以：① 确认工程是否已完整下载/保存；② 用嘉立创EDA客户端打开后另存为 .eprj3；③ 导出 Protel2 网表后直接分析 .net。');
+  } else if (findings.length === 0) {
     out.push(`没有发现问题。共 ${summary.evaluated} 项判定通过，${summary.notEvaluated} 项因缺参数未判定。`);
   } else {
     const errs = findings.filter((f) => f.severity === 'error').length;

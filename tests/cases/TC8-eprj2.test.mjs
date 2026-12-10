@@ -130,7 +130,7 @@ test('analyzeTarget 分析整个目录：1 页被分析，7 个文件说明原�
   assert.equal(r.kind, 'eprj2');
   assert.equal(r.pages.length, 1);
   assert.equal(r.skipped.length, 7);
-  for (const s of r.skipped) assert.match(s.reason, /没有设计数据/);
+  for (const s of r.skipped) assert.match(s.reason, /没有 documents|没有设计数据/);
   assert.ok(r.findings.length >= 2);
 });
 

@@ -16,9 +16,13 @@ const HEADER_ALIASES = {
 
 function pick(headers, key) {
   const aliases = HEADER_ALIASES[key];
-  for (let i = 0; i < headers.length; i += 1) {
-    const h = String(headers[i] ?? '').trim().toLowerCase();
-    if (aliases.includes(h)) return i;
+  const normalized = headers.map((h) => String(h ?? '').trim().toLowerCase());
+  // 按别名优先级找，而不是按列顺序：
+  // 有的 BOM 同时有 Comment 与 Value 两列（Comment 常是 "Inductor"、Value 是 "35mH"），
+  // 按列顺序会把 Comment 当成值，CH-03 就会报一堆假「值不一致」。
+  for (const alias of aliases) {
+    const i = normalized.indexOf(alias);
+    if (i >= 0) return i;
   }
   return -1;
 }

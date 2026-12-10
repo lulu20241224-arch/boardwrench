@@ -58,6 +58,8 @@ const HELP = `板手 BoardWrench v${VERSION}
   --out <目录>   报告输出目录，默认 ./out
   --ai           让模型对告警做误报仲裁（只能降级为提示，不会删除告警）
   --no-ai        analyze 时禁用模型，只输出确定性基线
+  --client       允许调用本机嘉立创EDA客户端（单文件 .eprj2 的 documents 为空时自动导出网表）
+  --no-client    禁止调用客户端
   --steps <N>    Agent 最大步数，默认 8
   --json         把结果打印成 JSON（不写文件）
   --help         显示本帮助
@@ -75,7 +77,7 @@ const HELP = `板手 BoardWrench v${VERSION}
  * @returns {{cmd:string|null, files:string[], out:string, json:boolean, help:boolean, version:boolean}}
  */
 export function parseArgs(argv) {
-  const opts = { cmd: null, files: [], out: 'out', bom: null, project: null, ai: false, json: false, help: false, version: false, noAi: false, steps: 8 };
+  const opts = { cmd: null, files: [], out: 'out', bom: null, project: null, ai: false, json: false, help: false, version: false, noAi: false, steps: 8, client: undefined };
   const rest = [];
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -84,6 +86,8 @@ export function parseArgs(argv) {
     else if (a === '--json') opts.json = true;
     else if (a === '--ai') opts.ai = true;
     else if (a === '--no-ai') opts.noAi = true;
+    else if (a === '--client') opts.client = true;
+    else if (a === '--no-client') opts.client = false;
     else if (a.startsWith('--steps=')) opts.steps = Math.max(1, Math.min(20, Number(a.split('=')[1]) || 8));
     else if (a === '--steps') {
       opts.steps = Math.max(1, Math.min(20, Number(argv[i + 1]) || 8));
@@ -341,6 +345,9 @@ export function jsonPayload(ctx, generatedAt) {
     },
     bomFile: ctx.bom?.file ?? null,
     bomPage: ctx.bomPage ?? null,
+    clientExport: ctx.clientExport
+      ? { source: ctx.clientExport.source, pages: ctx.clientExport.pages.length, bom: Boolean(ctx.clientExport.bom), cached: Boolean(ctx.clientExport.cached) }
+      : null,
     agent: ctx.agent
       ? {
           provider: ctx.agent.provider,
@@ -358,6 +365,13 @@ export function jsonPayload(ctx, generatedAt) {
     agentReason: ctx.agentReason ?? null,
     skipped: ctx.skipped ?? [],
   };
+}
+
+function formatClientEvent(ev) {
+  if (ev.type === 'client_export_start') return `客户端导出：${basename(ev.source)}（open + 逐页导网表）…`;
+  if (ev.type === 'client_export_done') return `  已导出 ${ev.pages} 页${ev.bom ? ' + BOM' : ''} → ${ev.outDir}`;
+  if (ev.type === 'client_export_cached') return `客户端导出缓存命中：${ev.pages} 页`;
+  return '';
 }
 
 function formatAgentEvent(ev) {
@@ -411,7 +425,13 @@ export async function main(argv = process.argv.slice(2)) {
             `  工程名 ${r.projectName ?? '（无）'}　大小 ${(r.size / 1024).toFixed(0)}K\n` +
             `  文档 ${r.documents}（${docs}）　库：器件 ${r.devices} 符号/封装 ${r.components}\n` +
             `  coppers ${r.coppers}　texts ${r.texts}　历史快照 ${r.history}\n` +
-            `  结论 ${r.hasDesign ? '有设计数据，可以分析' : '没有设计数据（只剩历史快照），无法分析'}\n`,
+            `  结论 ${
+            r.hasDesign
+              ? '有设计数据，可以直接分析'
+              : r.history > 0
+                ? '没有 documents（只剩历史快照）；单个文件会尝试用客户端导出，或先用客户端另存/导出网表'
+                : '没有设计数据，无法分析'
+          }\n`,
         );
       }
       return 0;
@@ -445,14 +465,24 @@ export async function main(argv = process.argv.slice(2)) {
     }
     let ctx;
     try {
-      ctx = await analyzeTarget(opts.project, { bom });
+      ctx = await analyzeTarget(opts.project, {
+        bom,
+        client: opts.client,
+        exportsDir: join(resolve(opts.out), 'exports'),
+        onEvent: (ev) => {
+          if (opts.json) return;
+          const line = formatClientEvent(ev);
+          if (line) process.stdout.write(`${line}\n`);
+        },
+      });
     } catch (e) {
       process.stderr.write(`无法分析：${e.message}\n`);
       return 3;
     }
-    if (ctx.empty) {
-      process.stderr.write(`工程里没有原理图页：${opts.project}\n`);
-      return 3;
+    if (ctx.empty || ctx.pages.length === 0) {
+      process.stderr.write(`没有解析到任何原理图页：${opts.project}\n`);
+      for (const sk of ctx.skipped ?? []) process.stderr.write(`  · ${basename(sk.file)}：${sk.reason}\n`);
+      return 2;
     }
 
     const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
@@ -506,7 +536,7 @@ export async function main(argv = process.argv.slice(2)) {
 
     const outDir = resolve(opts.out);
     mkdirSync(outDir, { recursive: true });
-    const reportCtx = { generatedAt, version: VERSION, ...ctx, bomFile: ctx.bom?.file ?? null };
+    const reportCtx = { generatedAt, version: VERSION, ...ctx, bomFile: ctx.bom?.file ?? null, skipped: ctx.skipped ?? [] };
     writeFileSync(join(outDir, 'REPORT.md'), renderMarkdown(reportCtx), 'utf8');
     writeFileSync(join(outDir, 'REPORT.html'), renderHtml(reportCtx), 'utf8');
     process.stdout.write(`→ ${join(outDir, 'REPORT.html')}\n`);
@@ -552,14 +582,26 @@ export async function main(argv = process.argv.slice(2)) {
 
   let ctx;
   try {
-    ctx = opts.project ? await analyzeTarget(opts.project, { bom }) : analyze(opts.files, { bom });
+    ctx = opts.project
+      ? await analyzeTarget(opts.project, {
+          bom,
+          client: opts.client,
+          exportsDir: join(resolve(opts.out), 'exports'),
+          onEvent: (ev) => {
+            if (opts.json) return;
+            const line = formatClientEvent(ev);
+            if (line) process.stdout.write(`${line}\n`);
+          },
+        })
+      : analyze(opts.files, { bom });
   } catch (e) {
     process.stderr.write(`无法分析：${e.message}\n`);
     return 3;
   }
-  if (ctx.empty) {
-    process.stderr.write(`工程里没有原理图页：${opts.project}\n`);
-    return 3;
+  if (ctx.empty || (ctx.pages ?? []).length === 0) {
+    process.stderr.write(`没有解析到任何原理图页：${opts.project}\n`);
+    for (const sk of ctx.skipped ?? []) process.stderr.write(`  · ${basename(sk.file)}：${sk.reason}\n`);
+    return 2;
   }
   const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
 
@@ -593,7 +635,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   const outDir = resolve(opts.out);
   mkdirSync(outDir, { recursive: true });
-  const reportCtx = { generatedAt, version: VERSION, ...ctx, bomFile: ctx.bom?.file ?? null };
+  const reportCtx = { generatedAt, version: VERSION, ...ctx, bomFile: ctx.bom?.file ?? null, skipped: ctx.skipped ?? [] };
   const md = renderMarkdown(reportCtx);
   const html = renderHtml(reportCtx);
   writeFileSync(join(outDir, 'REPORT.md'), md, 'utf8');

@@ -51,6 +51,15 @@ Agent 不是把整个工程丢给模型。模型只能通过 6 个只读工具�
 - 模型地址来自 `BOARDWRENCH_AI_BASE_URL` 或 `~/.pi/agent/`，可以是本地代理。是否把板子信息发给第三方，由使用者决定。
 - 仲裁缓存落在 `out/ai-cache/` 或 `.boardwrench/ai-cache/`，只含判断与理由，不含完整工程。缓存读回也会校验 schema，防止被手工篡改成「误报」。
 
+## 三·五、客户端导出（可选）
+
+`documents` 为空的 `.eprj2` 需要客户端重建画布。此时：
+
+- 先把源文件**复制**到系统临时目录，再 `open --headless`；不打开、不修改原工程。
+- 只调用 `getNetlistFile` / `getBomFile` 导出文本，不调用任何写接口。
+- 导出完 `session close --destroy`；临时副本尽力删除，客户端若仍占用会留给系统临时目录清理。
+- 导出的网表/BOM 与 `provenance.json` 落在 `out/exports/` 或 `.boardwrench/exports/`，在报告里标为「客户端导出」。
+
 ## 四、样例数据
 
 - `samples/real-01/` 来自一位用户提供的私有工程，**许可证未确认**。它只用于测试 `.eprj3` 直读、逐引脚对账与证据链；公开前必须取得作者许可或替换为合成工程。

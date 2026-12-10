@@ -1,6 +1,6 @@
 {
   "name": "boardwrench",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "把嘉立创EDA工程交给 Agent：模型调用工具取证，代码校验证据，输出带文件与行号的结论",
   "license": "Apache-2.0",
   "type": "module",
