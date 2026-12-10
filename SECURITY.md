@@ -72,6 +72,7 @@ Agent 不是把整个工程丢给模型。模型只能通过 6 个只读工具�
   ```
 
 - 原始 `.epro2`、`samples/_private/`、`.boardwrench/`、`out/` 均被忽略。
+- 界面分析记录存在 `.boardwrench/conversations/`：包含工程绝对路径、位号/网络、结论与报告路径，**不含原始工程文件**。删除记录会删结果 JSON，但不会删 `reports/` 下的报告。
 
 ### 历史清理（已推送过就必须执行）
 

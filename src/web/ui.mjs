@@ -35,7 +35,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:13.5px/1.6 -apple-system
 .pane{flex:1;overflow:auto;min-height:0;padding-bottom:10px}
 .pane[hidden]{display:none}
 
-/* 资源管理器 */
+/* 侧栏：对话记录 / 工程 / 环境 */
 .tree{font-family:var(--mono);font-size:12px;padding:0 6px}
 .tree .row{display:flex;align-items:center;gap:5px;height:24px;padding-right:8px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;color:var(--fg2)}
 .tree .row:hover{background:#232936}
@@ -188,6 +188,30 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 .trail .ok{color:#9ff0bd}
 .trail .bad{color:#ffb3b3}
 
+/* 对话记录 */
+.histtools{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.hsearch{flex:1;background:#0a0c10;border:1px solid var(--line);border-radius:6px;color:var(--fg);font:11.5px var(--mono);padding:5px 8px;outline:none}
+.hsearch:focus{border-color:#3a4b6e}
+.hlist{padding:2px 6px 12px}
+.hgroup{color:var(--fg3);font-size:10px;letter-spacing:.08em;padding:10px 8px 4px;text-transform:uppercase}
+.hitem{padding:8px 9px;border-radius:7px;cursor:pointer;border:1px solid transparent}
+.hitem:hover{background:#232936}
+.hitem.on{background:#1e2839;border-color:#2f4d80}
+.hitem .ht{display:flex;gap:6px;align-items:center}
+.hitem .hn{font-size:12.5px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.hitem .hm{font-size:10.5px;color:var(--fg3);font-family:var(--mono);margin-top:3px;display:flex;gap:6px;flex-wrap:wrap}
+.hitem .hs{font-size:11px;color:var(--fg2);margin-top:4px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hitem .hx{opacity:0;border:none;background:none;color:var(--fg3);cursor:pointer;font-size:13px;line-height:1;padding:0 3px}
+.hitem:hover .hx{opacity:1}
+.hitem .hx:hover{color:#ffb3b3}
+.hbadge{font-size:9.5px;border-radius:4px;padding:1px 5px;font-family:var(--mono);white-space:nowrap}
+.hbadge.agent{background:#1b2c49;color:#9dc0ff}
+.hbadge.base{background:#222733;color:#a8b0c2}
+.hbadge.empty{background:#3a1d1f;color:#ffb3b3}
+.hbadge.err{background:#3a1d1f;color:#ffb3b3}
+.hbadge.warn{background:#3a2f18;color:#ffd68a}
+.answer.q{color:#9dc0ff}
+
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-thumb{background:#262c38;border-radius:6px;border:2px solid transparent;background-clip:content-box}
 ::-webkit-scrollbar-thumb:hover{background:#333b4a;background-clip:content-box}
@@ -195,9 +219,9 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 <body>
 
 <div class="activity">
-  <button class="act on" data-panel="files" title="资源管理器">
-    <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-    <span class="tip">资源管理器</span>
+  <button class="act on" data-panel="history" title="对话记录">
+    <svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8 11h8M8 15h5"/></svg>
+    <span class="tip">对话记录</span>
   </button>
   <button class="act" data-panel="projects" title="工程">
     <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v16"/></svg>
@@ -210,11 +234,12 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 </div>
 
 <aside class="side">
-  <div class="side-head" id="sideHead"><span id="sideTitle">资源管理器</span>
+  <div class="side-head" id="sideHead"><span id="sideTitle">对话记录</span>
     <span class="tools" id="sideTools"></span>
   </div>
-  <div class="pane" id="paneFiles">
-    <div class="tree" id="tree"><div class="kv" style="color:var(--fg3)">先在上面输入工程文件夹</div></div>
+  <div class="pane" id="paneHistory">
+    <div class="histtools"><input class="hsearch" id="histSearch" placeholder="搜索工程或结论…" spellcheck="false"></div>
+    <div class="hlist" id="history"></div>
   </div>
   <div class="pane" id="paneProjects" hidden>
     <div class="plist" id="projects"></div>
@@ -235,12 +260,12 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 
   <div class="composer">
     <div class="big">
-      <h2>选一个工程或文件，让 Agent 开始</h2>
+      <h2>选一个工程或文件，点「分析」开始</h2>
       <p class="sub">支持 <code style="font-family:var(--mono)">.eprj3</code> 工程文件夹，也可以直接选 <code style="font-family:var(--mono)">.eprj2</code> / <code style="font-family:var(--mono)">.eprj3</code> / <code style="font-family:var(--mono)">.net</code> 文件；「浏览…」能访问整台电脑。不需要装客户端。</p>
       <div class="inrow">
         <div class="field"><span class="pre">&gt;</span><input id="pathInput" spellcheck="false" placeholder="D:\\Design\\myboard.eprj3 文件夹，或 D:\\...\\board.eprj2 / .net 文件"></div>
         <button id="browseBtn">浏览…</button>
-        <button class="go" id="runBtn">让 Agent 分析</button>
+        <button class="go" id="runBtn">分析</button>
       </div>
       <div class="recent" id="recent"></div>
     </div>
@@ -273,7 +298,7 @@ const ICONS = {
   '.eprj3': ['工','#e4e7ee'], '.eprj2': ['工','#c8b6ff'], '.eprj': ['工','#c8b6ff'],
   '.epro2': ['包','#8fa4c8'], '.net':['网','#f5c26b'], '.eblob':['图','#a0aec0'],
 };
-const state = { projects: [], id: null, tree: null, panel: 'files', busy: false, results: 0, browse: null };
+const state = { projects: [], id: null, panel: 'history', busy: false, results: 0, browse: null, conversations: [], conversationId: null };
 
 function el(html) { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2600); }
@@ -293,74 +318,115 @@ function iconFor(name) {
 
 /* ---------- 侧面板切换 ---------- */
 const HEAD = {
-  files: ['资源管理器', '<button id="collapseAll" title="全部折叠">⇱</button><button id="reloadTree" title="刷新">⟳</button>'],
+  history: ['对话记录', '<button id="newChat" title="新分析">＋</button><button id="clearHist" title="清空记录">⌫</button>'],
   projects: ['工程', '<button id="addProj" title="添加工程">＋</button>'],
   info: ['环境', ''],
 };
 function setPanel(name) {
   state.panel = name;
   document.querySelectorAll('.act').forEach((b) => b.classList.toggle('on', b.dataset.panel === name));
-  for (const k of ['files','projects','info']) $('#pane' + k[0].toUpperCase() + k.slice(1)).hidden = k !== name;
+  for (const k of ['history','projects','info']) $('#pane' + k[0].toUpperCase() + k.slice(1)).hidden = k !== name;
   const [title, tools] = HEAD[name];
   $('#sideTitle').textContent = title;
   $('#sideTools').innerHTML = tools;
-  const c = $('#collapseAll'); if (c) c.onclick = collapseAll;
-  const r = $('#reloadTree'); if (r) r.onclick = () => state.id && openProject(state.id, true);
+  const n = $('#newChat'); if (n) n.onclick = newChat;
+  const c = $('#clearHist'); if (c) c.onclick = clearHistory;
   const a = $('#addProj'); if (a) a.onclick = openModal;
   try { localStorage.setItem('bw.panel', name); } catch {}
 }
-function collapseAll() {
-  document.querySelectorAll('#tree details').forEach((d) => (d.open = false));
-  try { localStorage.setItem('bw.tree.' + state.id, '[]'); } catch {}
+
+/* ---------- 对话记录 ---------- */
+async function loadConversations() {
+  try {
+    const d = await api('/api/conversations');
+    state.conversations = d.conversations || [];
+    renderHistory();
+  } catch {}
 }
 
-/* ---------- 文件树（VSCode 式） ---------- */
-function openSet(id) { try { return new Set(JSON.parse(localStorage.getItem('bw.tree.' + id) || '[]')); } catch { return new Set(); } }
-function saveOpen(id, set) { try { localStorage.setItem('bw.tree.' + id, JSON.stringify([...set])); } catch {} }
+function histDay(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '更早';
+  const today = new Date();
+  const same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (same(d, today)) return '今天';
+  const y = new Date(today); y.setDate(y.getDate() - 1);
+  if (same(d, y)) return '昨天';
+  return d.toLocaleDateString();
+}
 
-function renderTree(nodes) {
-  const box = $('#tree');
+function renderHistory() {
+  const box = $('#history');
+  if (!box) return;
+  const q = ($('#histSearch')?.value || '').trim().toLowerCase();
+  const list = state.conversations.filter((c) => !q || (c.project + ' ' + c.summary + ' ' + (c.path || '')).toLowerCase().includes(q));
   box.innerHTML = '';
-  if (!state.id) { box.innerHTML = '<div class="kv" style="color:var(--fg3)">先在上面输入工程文件夹</div>'; return; }
-  const opened = openSet(state.id);
-  const insert = (list, parent, depth) => {
-    for (const n of list) {
-      if (n.type === 'dir') {
-        const row = el('<div class="row dir' + (opened.has(n.path) ? ' open' : '') + '"><span class="car">▶</span>'
-          + '<span class="ico" style="background:#3b4256;color:#c7cede">▤</span><span class="nm">' + esc(n.name) + '</span></div>');
-        const kids = document.createElement('div');
-        kids.className = 'kids';
-        kids.hidden = !opened.has(n.path);
-        insert(n.children || [], kids, depth + 1);
-        row.onclick = () => {
-          const open = kids.hidden;
-          kids.hidden = !open;
-          row.classList.toggle('open', open);
-          const s = openSet(state.id);
-          if (open) s.add(n.path); else s.delete(n.path);
-          saveOpen(state.id, s);
-        };
-        parent.appendChild(row);
-        parent.appendChild(kids);
-      } else {
-        const row = el('<div class="row file' + (n.highlight ? ' hit' : '') + '" title="' + esc(n.path) + '">'
-          + '<span class="car"></span>' + iconFor(n.name) + '<span class="nm">' + esc(n.name) + '</span>'
-          + (n.highlight ? '<span class="dot"></span>' : '') + '</div>');
-        if (n.highlight) row.onclick = () => focusFile(n.path);
-        parent.appendChild(row);
-      }
+  if (!list.length) {
+    box.appendChild(el('<div class="kv" style="color:var(--fg3)">' + (q ? '没有匹配的记录' : '还没有分析记录。选工程，点「分析」。') + '</div>'));
+    return;
+  }
+  let day = null;
+  for (const c of list) {
+    const d = histDay(c.createdAt);
+    if (d !== day) {
+      day = d;
+      box.appendChild(el('<div class="hgroup">' + esc(d) + '</div>'));
     }
-  };
-  insert(nodes, box, 0);
+    const mode = c.mode === 'agent' ? '<span class="hbadge agent">Agent</span>' : c.mode === 'empty' ? '<span class="hbadge empty">未解析</span>' : '<span class="hbadge base">基线</span>';
+    const count = c.errors ? '<span class="hbadge err">' + c.errors + ' 必须修</span>' : c.warns ? '<span class="hbadge warn">' + c.warns + ' 需确认</span>' : '';
+    const time = new Date(c.createdAt).toLocaleTimeString().slice(0, 5);
+    const row = el('<div class="hitem' + (c.id === state.conversationId ? ' on' : '') + '" title="' + esc(c.path || '') + '">'
+      + '<div class="ht">' + mode + '<span class="hn">' + esc(c.project) + '</span>'
+      + '<button class="hx" title="删除这条记录">×</button></div>'
+      + '<div class="hm"><span>' + time + '</span><span>' + (c.pages || 0) + ' 页 · ' + (c.findings || 0) + ' 条</span>' + count + '</div>'
+      + '<div class="hs">' + esc(c.summary || '') + '</div></div>');
+    row.onclick = (e) => { if (e.target.classList.contains('hx')) return; openConversation(c.id); };
+    row.querySelector('.hx').onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm('删除这条分析记录？（不影响磁盘上的报告）')) return;
+      try {
+        const r = await api('/api/conversations/remove', { id: c.id });
+        state.conversations = r.conversations || [];
+        if (state.conversationId === c.id) state.conversationId = null;
+        renderHistory();
+      } catch (err) { toast(err.message); }
+    };
+    box.appendChild(row);
+  }
 }
 
-/** 点文件 → 滚到对应的问题卡片并闪一下 */
-function focusFile(relPath) {
-  const cards = [...document.querySelectorAll('.card')];
-  const hit = cards.find((c) => c.dataset.file && c.dataset.file.replace(/\\\\/g,'/') === relPath);
-  if (!hit) return;
-  hit.scrollIntoView({ block:'center', behavior:'smooth' });
-  hit.classList.remove('flash'); void hit.offsetWidth; hit.classList.add('flash');
+async function openConversation(id) {
+  try {
+    const d = await api('/api/conversations/get?id=' + encodeURIComponent(id));
+    const c = d.conversation;
+    state.conversationId = c.id;
+    state.id = c.path || c.id;
+    if (c.path) $('#pathInput').value = c.path;
+    $('#results').innerHTML = '';
+    $('#crumb').textContent = c.project;
+    document.querySelectorAll('.pitem').forEach((x) => x.classList.toggle('on', x.dataset.id === state.id));
+    renderResult(c, c.path || c.id);
+    renderHistory();
+  } catch (e) { toast(e.message); }
+}
+
+function newChat() {
+  state.conversationId = null;
+  $('#results').innerHTML = '';
+  $('#crumb').textContent = '选一个工程或文件，点「分析」开始';
+  $('#pathInput').focus();
+  renderHistory();
+}
+
+async function clearHistory() {
+  if (!state.conversations.length) return;
+  if (!confirm('清空全部对话记录？（不影响磁盘上的报告）')) return;
+  try {
+    await api('/api/conversations/clear', {});
+    state.conversations = [];
+    state.conversationId = null;
+    renderHistory();
+  } catch (e) { toast(e.message); }
 }
 
 /* ---------- 工程列表 ---------- */
@@ -370,11 +436,11 @@ async function loadProjects() {
   const box = $('#projects'); box.innerHTML = '';
   if (!d.projects.length) box.appendChild(el('<div class="kv" style="color:var(--fg3)">还没有工程。点上面 ＋ 添加。</div>'));
   for (const p of d.projects) {
-    const row = el('<div class="pitem' + (p.id === state.id ? ' on' : '') + (p.exists ? '' : ' missing') + '" title="' + esc(p.path) + '">'
+    const row = el('<div class="pitem' + (p.id === state.id ? ' on' : '') + (p.exists ? '' : ' missing') + '" data-id="' + esc(p.id) + '" title="' + esc(p.path) + '">'
       + iconFor('x.eprj3')
       + '<span class="txt"><span class="n">' + esc(p.name) + '</span><span class="m">' + esc(p.parent) + ' · ' + p.pages + ' 页' + (p.source === 'scanned' ? ' · 扫描' : '') + (p.exists ? '' : ' · 目录不见了') + '</span></span>'
       + (p.source === 'added' ? '<button class="x" title="从列表移除">×</button>' : '') + '</div>');
-    row.onclick = (e) => { if (e.target.classList.contains('x')) return; run(p.id); };
+    row.onclick = (e) => { if (e.target.classList.contains('x')) return; selectProject(p.id); };
     const x = row.querySelector('.x');
     if (x) x.onclick = async (e) => {
       e.stopPropagation();
@@ -392,9 +458,45 @@ function renderRecent() {
   box.innerHTML = list.length ? '<span>最近：</span>' : '';
   for (const p of list) {
     const r = el('<span class="r">' + esc(p.name) + '</span>');
-    r.onclick = () => run(p.id);
+    r.onclick = () => selectProject(p.id);
     box.appendChild(r);
   }
+}
+
+function selectProject(id) {
+  const p = state.projects.find((x) => x.id === id);
+  if (!p) return;
+  state.id = id;
+  state.conversationId = null;
+  $('#pathInput').value = p.path;
+  $('#results').innerHTML = '';
+  $('#crumb').textContent = '已选择 ' + p.name + ' · 点「分析」开始';
+  document.querySelectorAll('.pitem').forEach((x) => x.classList.toggle('on', x.dataset.id === id));
+  renderHistory();
+}
+
+async function selectPath(path) {
+  try {
+    const d = await api('/api/projects/add', { path });
+    state.id = d.project.id;
+    state.conversationId = null;
+    $('#pathInput').value = d.project.path;
+    $('#results').innerHTML = '';
+    $('#crumb').textContent = '已添加 ' + d.project.name + ' · 点「分析」开始';
+    await loadProjects();
+    renderHistory();
+    closeModal();
+    toast('已添加，点「分析」开始');
+    $('#runBtn').focus();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function selectInput() {
+  const raw = $('#pathInput').value.trim();
+  if (!raw) { toast('先选工程或文件'); return; }
+  await selectPath(raw);
 }
 
 /* ---------- 分析 ---------- */
@@ -413,14 +515,17 @@ async function run(idOrPath) {
   }
 
   state.busy = true; $('#runBtn').disabled = true;
+  $('#results').innerHTML = '';
+  state.conversationId = null;
   try {
     const d = await runAgentStream(id);
     state.id = id;
+    state.conversationId = d.conversationId || null;
     ensureProjectInList(id, d.project);
     $('#crumb').textContent = d.project;
-    if (d.tree) { state.tree = d.tree; renderTree(d.tree); }
     await loadProjects();
-    renderResult(d, id);
+    await loadConversations();
+    renderResult(d, d.path || id);
     try { localStorage.setItem('bw.last', id); } catch {}
   } catch (e) {
     renderError(e.message);
@@ -516,7 +621,7 @@ function renderResult(d, id) {
   const errs = d.findings.filter((f) => f.severity === 'error').length;
   const warns = d.findings.filter((f) => f.severity === 'warn').length;
   const empty = !d.pages || d.pages.length === 0;
-  const time = new Date().toTimeString().slice(0, 5);
+  const time = new Date(d.createdAt || Date.now()).toTimeString().slice(0, 5);
 
   const pages = d.pages.map((p) => p.label || '').filter(Boolean);
   const cov = d.coverage || { evaluated: d.summary.evaluated, notEvaluated: d.summary.notEvaluated };
@@ -545,6 +650,8 @@ function renderResult(d, id) {
     + '<div class="follow"><input placeholder="追问这个工程，例如：哪个最该先修？CN2 该怎么改？"><button class="ask">问</button><button class="arb">误报仲裁</button></div>'
     + '<div class="answers"></div></div></section>');
   node.dataset.slug = d.reports ? d.reports.slug : '';
+  node.dataset.conversation = d.id || d.conversationId || '';
+  if (d.id || d.conversationId) state.conversationId = d.id || d.conversationId;
   if (empty) {
     const follow = node.querySelector('.follow');
     if (follow) follow.style.display = 'none';
@@ -588,11 +695,11 @@ function renderResult(d, id) {
     node.dataset.slug = reports.slug || '';
     out.innerHTML = '<div class="t">输出文件</div>' + frow('MD', reports.md) + frow('HTML', reports.html);
     out.querySelectorAll('button[data-open]').forEach((b) => {
-      const slug = node.dataset.slug;
-      // 同时带 id：slug 只活在当前进程里，服务重启后还能退回按 id 重新生成。
-      const target = '/api/report?id=' + encodeURIComponent(id)
-        + (slug ? '&slug=' + encodeURIComponent(slug) : '')
-        + '&format=' + b.dataset.open;
+      // 优先按历史记录里的报告文件取；服务重启后也能打开当时那份。
+      const file = b.dataset.open === 'md' ? reports.md : reports.html;
+      const target = file
+        ? '/api/report?file=' + encodeURIComponent(file)
+        : '/api/report?id=' + encodeURIComponent(id) + '&format=' + b.dataset.open;
       b.onclick = () => window.open(target, '_blank');
     });
     out.querySelectorAll('button[data-copy]').forEach((b) => {
@@ -604,6 +711,11 @@ function renderResult(d, id) {
   // 追问
   const input = node.querySelector('.follow input');
   const answers = node.querySelector('.answers');
+  for (const m of d.messages || []) {
+    const box = el('<div class="answer' + (m.role === 'user' ? ' q' : '') + '"></div>');
+    box.textContent = (m.role === 'user' ? '问：' : '') + String(m.content ?? '');
+    answers.appendChild(box);
+  }
   const ask = async (q, quiet) => {
     if (!q) return;
     if (!quiet) input.value = '';
@@ -611,7 +723,7 @@ function renderResult(d, id) {
     answers.appendChild(box);
     let text = '';
     try {
-      const res = await fetch('/api/chat', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ id, question: q }) });
+      const res = await fetch('/api/chat', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ id: d.path || id, question: q, conversationId: state.conversationId }) });
       const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
       for (;;) {
         const { done, value } = await reader.read(); if (done) break;
@@ -628,7 +740,7 @@ function renderResult(d, id) {
         }
       }
     } catch (e) { box.textContent = '连接中断：' + e.message; }
-    finally { box.classList.remove('cursor'); }
+    finally { box.classList.remove('cursor'); loadConversations(); }
   };
   node.querySelector('.ask').onclick = () => ask(input.value.trim());
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') ask(input.value.trim()); });
@@ -637,7 +749,7 @@ function renderResult(d, id) {
     const box = el('<div class="answer"></div>'); answers.appendChild(box);
     let text = '';
     try {
-      const res = await fetch('/api/arbitrate', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ id }) });
+      const res = await fetch('/api/arbitrate', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ id: d.path || id, conversationId: state.conversationId }) });
       const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
       for (;;) {
         const { done, value } = await reader.read(); if (done) break;
@@ -657,7 +769,7 @@ function renderResult(d, id) {
           }
         }
       }
-    } finally { btn.disabled = false; btn.textContent = '误报仲裁'; }
+    } finally { btn.disabled = false; btn.textContent = '误报仲裁'; loadConversations(); }
   };
 
   const results = $('#results');
@@ -687,14 +799,6 @@ function cardHtml(f) {
 
 function renderError(msg) {
   $('#results').appendChild(el('<section class="res"><div class="body"><div class="errline">' + esc(msg) + '</div></div></section>'));
-}
-
-/* ---------- 打开已有工程（只切文件树） ---------- */
-async function openProject(id, silent) {
-  try {
-    const d = await api('/api/projects/open', { id });
-    state.id = id; state.tree = d.tree; renderTree(d.tree);
-  } catch (e) { if (!silent) toast(e.message); }
 }
 
 /* ---------- 目录浏览 ---------- */
@@ -799,9 +903,7 @@ function browseChoice() {
 function useCurrent() {
   const p = browseChoice();
   if (!p) { toast('先选一个工程文件夹或文件'); return; }
-  $('#pathInput').value = p;
-  closeModal();
-  run();
+  selectPath(p);
 }
 
 function openModal() {
@@ -814,7 +916,7 @@ function closeModal() { $('#modal').classList.remove('on'); }
 
 /* ---------- 绑定 ---------- */
 $('#runBtn').onclick = () => run();
-$('#pathInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+$('#pathInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') selectInput(); });
 $('#browseBtn').onclick = openModal;
 $('#closeModal').onclick = closeModal;
 $('#closeModal2').onclick = closeModal;
@@ -831,12 +933,14 @@ $('#browsePath').addEventListener('keydown', (e) => {
 });
 $('#thisPc').onclick = () => browse('');
 $('#addCurrent').onclick = useCurrent;
+$('#histSearch')?.addEventListener('input', renderHistory);
 document.querySelectorAll('.act').forEach((b) => (b.onclick = () => setPanel(b.dataset.panel)));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
 (async () => {
-  let panel = 'files';
-  try { panel = localStorage.getItem('bw.panel') || 'files'; } catch {}
+  let panel = 'history';
+  try { panel = localStorage.getItem('bw.panel') || 'history'; } catch {}
+  if (!HEAD[panel]) panel = 'history';
   setPanel(panel);
   try {
     const env = await api('/api/env');
@@ -854,12 +958,15 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal
         : '');
   } catch {}
   await loadProjects();
+  await loadConversations();
   let last = null;
   try { last = localStorage.getItem('bw.last'); } catch {}
   const target = state.projects.find((p) => p.id === last) || state.projects[0];
   if (target) {
+    state.id = target.id;
     $('#pathInput').value = target.path;
-    openProject(target.id, true);
+    $('#crumb').textContent = '已选择 ' + target.name + ' · 点「分析」开始';
+    document.querySelectorAll('.pitem').forEach((x) => x.classList.toggle('on', x.dataset.id === target.id));
     // 方便截图与演示：带 ?auto=1 打开时自动跑一遍
     if (new URLSearchParams(location.search).get('auto') === '1') run(target.id);
   }

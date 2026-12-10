@@ -38,10 +38,11 @@ test('卡片里的「下一步」不能继承按钮尺寸', () => {
   assert.ok(!/display:flex/.test(rule[1]), '.card .act 不该是 flex 容器');
 });
 
-test('文件树的黄点与结果头部的小胶囊用不同类名', () => {
-  assert.ok(all.includes('.tree .row .dot'), '文件树圆点应使用 .dot');
-  assert.ok(!all.includes('.tree .row .badge'), '不该再复用 .badge');
-  assert.ok(html.includes('class="dot"'), '高亮文件要输出 .dot');
+test('对话记录用独立类名，不复用文件树/卡片样式', () => {
+  assert.ok(all.includes('.hitem'), '对话记录项要有自己的样式');
+  assert.ok(all.includes('.hbadge'), '记录状态用 .hbadge');
+  assert.ok(!all.includes('.hitem .badge'), '不该复用卡片 .badge');
+  assert.ok(html.includes('data-panel="history"'), '活动栏要有对话记录入口');
 });
 
 test('界面脚本语法必须能通过 node --check（模板字符串里的错看不出来）', () => {
@@ -56,10 +57,12 @@ test('界面脚本语法必须能通过 node --check（模板字符串里的错�
 });
 
 test('页面骨架：一个输入框、一个分析按钮、一块结果区、活动栏', () => {
-  for (const id of ['pathInput', 'runBtn', 'results', 'projects', 'tree', 'dirlist']) {
+  for (const id of ['pathInput', 'runBtn', 'results', 'projects', 'history', 'histSearch', 'dirlist']) {
     assert.ok(html.includes(`id="${id}"`), `缺少 #${id}`);
   }
   assert.ok(html.includes('class="activity"'));
+  assert.ok(html.includes('data-panel="history"'), '侧边栏默认是对话记录');
+  assert.ok(html.includes('已添加，点「分析」开始'), '选完文件只登记，不自动分析');
   assert.ok(html.includes('未解析到设计数据'), '空工程必须有明确状态，不能显示没有发现问题');
   assert.ok(html.includes('client_export_start'), '界面要能显示客户端导出进度');
   assert.equal((html.match(/id="pathInput"/g) || []).length, 1, '主页只该有一个工程输入框');

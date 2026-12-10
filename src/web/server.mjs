@@ -17,10 +17,11 @@ import { runAgent } from '../agent/run.mjs';
 import { mergeFindings } from '../agent/validate.mjs';
 import { answerQuestion } from '../ai/explain.mjs';
 import { loadStore, saveStore, addProject, removeProject, touchProject } from './store.mjs';
+import { saveConversation, listConversations, readConversation, appendMessages, updateConversation, removeConversation, clearConversations } from './conversations.mjs';
 import { renderApp } from './ui.mjs';
 import { renderMarkdown } from '../report/markdown.mjs';
 import { renderHtml } from '../report/html.mjs';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 const VERSION = (() => {
@@ -379,7 +380,8 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
 
   /** 报告落盘到 <home>/reports/<slug>/，返回路径。slug 用于后续直接取回同一份报告。 */
   const writeReports = (ctx, projectName) => {
-    const slug = `${String(projectName).replace(/[^\w\u4e00-\u9fa5-]+/g, '-')}-${createHash('sha1').update(ctx.pages?.[0]?.file ?? projectName).digest('hex').slice(0, 6)}`;
+    // 每次分析用独立目录：历史记录里的报告链接必须指向当时那份，而不是被下一次覆盖。
+    const slug = `${String(projectName).replace(/[^\w\u4e00-\u9fa5-]+/g, '-')}-${createHash('sha1').update(ctx.pages?.[0]?.file ?? projectName).digest('hex').slice(0, 6)}-${randomBytes(2).toString('hex')}`;
     const dir = join(homeDir, 'reports', slug);
     try {
       mkdirSync(dir, { recursive: true });
@@ -407,6 +409,13 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     } catch {
       return null;
     }
+  };
+
+  /** 把一次分析落成对话记录（不存资源管理器整棵树） */
+  const finishConversation = (data, extra = {}) => {
+    const { tree, ...rest } = data;
+    const meta = saveConversation(homeDir, { ...rest, ...extra });
+    return { ...data, conversationId: meta.id };
   };
 
   /** 统一的「分析一个路径」入口：目录或单个文件；自动带上旁边现成的 BOM */
@@ -639,6 +648,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
 
       const basePayload = () => ({
         project: projectName,
+        path: abs,
         pages: ctx.pages.map((x) => ({ label: x.label, components: x.components, nets: x.nets, bomMatched: Boolean(x.bomMatched), coverage: coverageOf(x.results ?? []) })),
         totalComponents: ctx.pages.reduce((n, x) => n + x.components, 0),
         totalNets: ctx.pages.reduce((n, x) => n + x.nets, 0),
@@ -667,7 +677,11 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         reason = '没有解析到任何原理图页（不是“没有问题”）';
         send({ type: 'agent_skipped', reason });
         const reports = writeReports(ctx, projectName);
-        send({ type: 'done', data: { ...basePayload(), empty: true, agent: null, agentReason: reason, reports } });
+        const data = finishConversation(
+          { ...basePayload(), empty: true, agent: null, agentReason: reason, reports },
+          { empty: true },
+        );
+        send({ type: 'done', data });
         res.end();
         return;
       }
@@ -690,7 +704,15 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
       ctx.agentReason = agent ? null : reason;
       if (agent) ctx.findings = mergeFindings(ctx.findings, agent.findings);
       const reports = writeReports(ctx, projectName);
-      send({ type: 'done', data: { ...basePayload(), findings: ctx.findings, tree: projectTree(abs, ctx.findings), agent, agentReason: ctx.agentReason, reports } });
+      const data = finishConversation({
+        ...basePayload(),
+        findings: ctx.findings,
+        tree: projectTree(abs, ctx.findings),
+        agent,
+        agentReason: ctx.agentReason,
+        reports,
+      });
+      send({ type: 'done', data });
       res.end();
       return;
     }
@@ -699,18 +721,35 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
       const body = await readBody(req);
       const abs = resolveProject(body.id ?? body.path);
       const { ctx } = await analyzeDir(abs);
+      const question = String(body.question ?? '').trim();
+      const conversationId = String(body.conversationId ?? '');
       const send = sse(res);
       send({ type: 'status', text: `已读取 ${ctx.pages.length} 页` });
+      let answer = '';
       try {
-        await answerQuestion({
+        const returned = await answerQuestion({
           provider: ai,
-          question: String(body.question ?? ''),
+          question,
           result: ctx,
           graphs: ctx.graphs ?? [],
           history: Array.isArray(body.history) ? body.history : [],
-          onDelta: (text) => send({ type: 'delta', text }),
+          onDelta: (text) => {
+            answer += text;
+            send({ type: 'delta', text });
+          },
           fetchImpl: fetchImpl ?? fetch,
         });
+        if (!answer && typeof returned === 'string') {
+          answer = returned;
+          send({ type: 'delta', text: returned });
+        }
+        if (conversationId && question && answer) {
+          const at = new Date().toISOString();
+          appendMessages(homeDir, conversationId, [
+            { role: 'user', content: question, at },
+            { role: 'assistant', content: answer, at: new Date().toISOString() },
+          ]);
+        }
         send({ type: 'done' });
       } catch (e) {
         send({ type: 'error', text: String(e).slice(0, 300) });
@@ -737,6 +776,7 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         ctx.findings = findings;
         ctx.aiStats = stats;
         const reports = writeReports(ctx, manifestOf(abs) || basename(abs));
+        if (body.conversationId) updateConversation(homeDir, String(body.conversationId), { findings, reports });
         send({ type: 'done', stats, findings, reports });
       } catch (e) {
         send({ type: 'error', text: String(e).slice(0, 300) });
@@ -745,8 +785,55 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
       return;
     }
 
+    if (req.method === 'GET' && p === '/api/conversations') {
+      json(res, 200, { conversations: listConversations(homeDir) });
+      return;
+    }
+
+    if (req.method === 'GET' && p === '/api/conversations/get') {
+      const rec = readConversation(homeDir, url.searchParams.get('id'));
+      if (!rec) {
+        json(res, 404, { error: '没有这条记录' });
+        return;
+      }
+      json(res, 200, { conversation: rec });
+      return;
+    }
+
+    if (req.method === 'POST' && p === '/api/conversations/remove') {
+      const body = await readBody(req);
+      const removed = removeConversation(homeDir, String(body.id ?? ''));
+      json(res, 200, { removed, conversations: listConversations(homeDir) });
+      return;
+    }
+
+    if (req.method === 'POST' && p === '/api/conversations/clear') {
+      clearConversations(homeDir);
+      json(res, 200, { conversations: [] });
+      return;
+    }
+
     if (req.method === 'GET' && p === '/api/report') {
       const format = url.searchParams.get('format') === 'md' ? 'md' : 'html';
+      // 历史记录直接按文件取：只允许 home/reports 下的报告，避免变成任意文件读取。
+      const fileParam = url.searchParams.get('file');
+      if (fileParam) {
+        const abs = resolve(fileParam);
+        const reportsRoot = join(homeDir, 'reports') + sep;
+        if (!abs.startsWith(reportsRoot)) {
+          json(res, 403, { error: '只允许读取报告目录下的文件' });
+          return;
+        }
+        try {
+          const body = readFileSync(abs, 'utf8');
+          res.writeHead(200, { 'content-type': /\.md$/i.test(abs) ? 'text/markdown; charset=utf-8' : 'text/html; charset=utf-8' });
+          res.end(body);
+          return;
+        } catch {
+          json(res, 404, { error: '报告文件不存在' });
+          return;
+        }
+      }
       // 优先吐刚写好的那一份（不重跑分析）；没带 slug 时保持旧行为。
       const slug = url.searchParams.get('slug');
       if (slug && reportIndex.has(slug)) {
