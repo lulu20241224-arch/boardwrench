@@ -59,7 +59,7 @@ export async function runDoctor(version = '0.0.0') {
   lines.push('  1) node bin/boardwrench.mjs analyze --project <工程目录>   # Agent（需要模型）');
   lines.push('  2) node bin/boardwrench.mjs check   --project <工程目录>   # 只要确定性基线');
   lines.push('  3) npm run boardwrench                                      # 本地界面（127.0.0.1）');
-  lines.push('  4) npm test                                                 # 159 项，不联网');
+  lines.push('  4) npm test                                                 # 162 项，不联网');
   if (warnings.length) {
     lines.push('');
     lines.push('注意');

@@ -43,6 +43,12 @@ check('v2 网表退出码 0（修好）', v2.status === 0, `status=${v2.status}`
 
 const project = run(['check', '--project', join(ROOT, 'samples/real-01/eprj3'), '--out', join(out, 'proj')]);
 check('eprj3 直读退出码 1', project.status === 1, `status=${project.status}`);
+
+const manifest = run(['check', '--project', join(ROOT, 'samples/real-01/eprj3/real-01.eprj3'), '--out', join(out, 'manifest')]);
+check('直接选 .eprj3 清单文件也能分析', manifest.status === 1, `status=${manifest.status}`);
+
+const oneNet = run(['check', '--project', join(ROOT, 'samples/real-01/netlist/page_programmer-v1.net'), '--out', join(out, 'one')]);
+check('直接选 .net 文件也能分析', oneNet.status === 1 && existsSync(join(out, 'one', 'REPORT.md')), `status=${oneNet.status}`);
 const projectMd = existsSync(join(out, 'proj', 'REPORT.md')) ? readFileSync(join(out, 'proj', 'REPORT.md'), 'utf8') : '';
 check('eprj3 报告自动用上 BOM', /BOM：/.test(projectMd) && /匹配到/.test(projectMd));
 check('eprj3 报告列出未实现检查', /未实现的检查/.test(projectMd) && /CH-10/.test(projectMd));
@@ -63,7 +69,7 @@ const doctor = run(['doctor']);
 check('doctor 退出码 0', doctor.status === 0);
 check('doctor 报告 node:sqlite 与检查覆盖', /node:sqlite/.test(doctor.stdout) && /8\/13/.test(doctor.stdout));
 
-const bad = run(['check', '--project', join(ROOT, 'samples/fixtures')]);
+const bad = run(['check', '--project', join(ROOT, 'samples/_platform')]);
 check('非工程目录退出码 3 且无调用栈', bad.status === 3 && !/\n\s+at /.test(bad.stderr));
 
 const noAgent = run(['analyze', '--project', join(ROOT, 'samples/real-01/eprj3'), '--no-ai', '--out', join(out, 'noai')]);

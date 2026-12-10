@@ -33,8 +33,8 @@ const VERSION = (() => {
 const HELP = `板手 BoardWrench v${VERSION}
 
 用法
-  boardwrench analyze --project <工程目录> [--bom <文件>] [--steps 8] [--no-ai] [--out <目录>] [--json]
-  boardwrench check   --project <工程目录> [--bom <文件>] [--ai] [--out <目录>] [--json]
+  boardwrench analyze --project <目录或文件> [--bom <文件>] [--steps 8] [--no-ai] [--out <目录>] [--json]
+  boardwrench check   --project <目录或文件> [--bom <文件>] [--ai] [--out <目录>] [--json]
   boardwrench check   <网表文件...>        [--bom <文件>] [--ai] [--out <目录>] [--json]
   boardwrench inspect <文件或目录>
   boardwrench doctor
@@ -53,7 +53,7 @@ const HELP = `板手 BoardWrench v${VERSION}
   doctor  环境自检：Node、node:sqlite、模型、已实现检查、下一步命令
 
 选项
-  --project <目录>  .eprj3 工程文件夹，直接解析（免导出）
+  --project <路径>  工程文件夹，或单个 .eprj3 / .eprj2 / .eprj / .net 文件
   --bom <文件>   BOM 文件（xlsx / csv / json），启用 CH-01 与 CH-03
   --out <目录>   报告输出目录，默认 ./out
   --ai           让模型对告警做误报仲裁（只能降级为提示，不会删除告警）
@@ -423,11 +423,11 @@ export async function main(argv = process.argv.slice(2)) {
 
   if (opts.cmd === 'analyze') {
     if (!opts.project) {
-      process.stderr.write(`analyze 需要 --project <工程目录>。\n\n${HELP}`);
+      process.stderr.write(`analyze 需要 --project <工程目录或文件>。\n\n${HELP}`);
       return 3;
     }
     if (!existsSync(opts.project)) {
-      process.stderr.write(`找不到工程目录：${opts.project}\n`);
+      process.stderr.write(`找不到工程路径：${opts.project}\n`);
       return 3;
     }
     let bom = null;

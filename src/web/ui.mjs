@@ -161,7 +161,16 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 .dirlist{flex:1;overflow:auto;padding:0 12px 8px;min-height:140px}
 .drow{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:6px;cursor:pointer;font:12.5px var(--mono);color:var(--fg2)}
 .drow:hover{background:var(--bg3);color:var(--fg)}
+.drow.sel{background:#1e2839;color:#d6e4ff;outline:1px solid #2f4d80}
 .drow .bd{margin-left:auto;font-size:10px;color:#8fe0b0;border:1px solid #2c4a3a;border-radius:4px;padding:0 5px}
+.drow .dk{margin-left:auto;font-size:10px;color:var(--fg3);border:1px solid var(--line);border-radius:4px;padding:0 5px;white-space:nowrap}
+.drow .sz{color:var(--fg3);font-size:10.5px;margin-left:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+.drow.file{color:#c7cede}
+.drow.unpick{cursor:default;opacity:.55}
+.dsec{color:var(--fg3);font-size:10.5px;letter-spacing:.08em;padding:10px 10px 4px;text-transform:uppercase}
+.dsel{color:#9ff0bd;font-size:11.5px;padding:6px 10px;font-family:var(--mono);word-break:break-all}
+.dsel b{font-weight:600}
+.dico{width:14px;display:inline-block;text-align:center;color:#8fa4c8}
 .box .foot{display:flex;gap:8px;justify-content:flex-end;padding:12px 18px;border-top:1px solid var(--line)}
 .box .foot button{border-radius:7px;padding:8px 16px;font-size:12.5px;cursor:pointer;border:1px solid var(--line);background:var(--bg3);color:var(--fg2)}
 .box .foot .ok{border-color:#2f4d80;background:#1b2c49;color:#cfe0ff}
@@ -226,10 +235,10 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 
   <div class="composer">
     <div class="big">
-      <h2>输入工程文件夹，开始检查</h2>
-      <p class="sub">支持嘉立创EDA 的 <code style="font-family:var(--mono)">.eprj3</code> 工程文件夹（里面有一个 xxx.eprj3 清单）。不需要装客户端。</p>
+      <h2>选一个工程或文件，让 Agent 开始</h2>
+      <p class="sub">支持 <code style="font-family:var(--mono)">.eprj3</code> 工程文件夹，也可以直接选 <code style="font-family:var(--mono)">.eprj2</code> / <code style="font-family:var(--mono)">.eprj3</code> / <code style="font-family:var(--mono)">.net</code> 文件；「浏览…」能访问整台电脑。不需要装客户端。</p>
       <div class="inrow">
-        <div class="field"><span class="pre">&gt;</span><input id="pathInput" spellcheck="false" placeholder="D:\\Design\\myboard.eprj3 的文件夹路径"></div>
+        <div class="field"><span class="pre">&gt;</span><input id="pathInput" spellcheck="false" placeholder="D:\\Design\\myboard.eprj3 文件夹，或 D:\\...\\board.eprj2 / .net 文件"></div>
         <button id="browseBtn">浏览…</button>
         <button class="go" id="runBtn">让 Agent 分析</button>
       </div>
@@ -242,9 +251,9 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 
 <div class="modal" id="modal">
   <div class="box">
-    <h3>选择工程文件夹<button class="x" id="closeModal">×</button></h3>
-    <div class="hint">找包含 <b>xxx.eprj3</b> 清单的那个文件夹。选过的工程会被记住，下次可以直接从最近列表点。</div>
-    <div class="pathbar"><input id="browsePath" spellcheck="false"><button id="goBtn">跳转</button></div>
+    <h3>选择工程 / 文件<button class="x" id="closeModal">×</button></h3>
+    <div class="hint">可以访问整台电脑。选工程文件夹，或直接选 <b>.eprj2</b> / <b>.eprj3</b> / <b>.net</b> 文件；盘符与常用位置在下面。</div>
+    <div class="pathbar"><input id="browsePath" spellcheck="false" placeholder="输入路径，或点「此电脑」"><button id="thisPc">此电脑</button><button id="goBtn">跳转</button></div>
     <div class="dirlist" id="dirlist"></div>
     <div class="foot">
       <button id="addCurrent" class="ok">用这个文件夹</button>
@@ -264,7 +273,7 @@ const ICONS = {
   '.eprj3': ['工','#e4e7ee'], '.eprj2': ['工','#c8b6ff'], '.eprj': ['工','#c8b6ff'],
   '.epro2': ['包','#8fa4c8'], '.net':['网','#f5c26b'], '.eblob':['图','#a0aec0'],
 };
-const state = { projects: [], id: null, tree: null, panel: 'files', busy: false, results: 0 };
+const state = { projects: [], id: null, tree: null, panel: 'files', busy: false, results: 0, browse: null };
 
 function el(html) { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2600); }
@@ -668,22 +677,118 @@ async function openProject(id, silent) {
 }
 
 /* ---------- 目录浏览 ---------- */
-async function browse(path) {
+async function browse(path, selectPath) {
   try {
     const d = await api('/api/browse?path=' + encodeURIComponent(path || ''));
-    $('#browsePath').value = d.path;
-    const box = $('#dirlist'); box.innerHTML = '';
-    if (d.parent) { const up = el('<div class="drow">↑ 上一级</div>'); up.onclick = () => browse(d.parent); box.appendChild(up); }
-    if (d.isProject) box.appendChild(el('<div class="drow" style="color:#8fe0b0">● 这个文件夹本身就是工程<span class="bd">含 .eprj3</span></div>'));
-    for (const x of d.dirs) {
-      const row = el('<div class="drow">' + esc(x.name) + (x.isProject ? '<span class="bd">含 .eprj3</span>' : '') + '</div>');
-      row.onclick = () => browse(x.path);
-      box.appendChild(row);
-    }
-    if (!d.dirs.length && !d.isProject) box.appendChild(el('<div class="drow" style="color:var(--fg3)">（没有子目录）</div>'));
+    state.browse = { data: d, selected: d.selected || selectPath || null };
+    try { localStorage.setItem('bw.browse', d.path || ''); } catch {}
+    renderBrowser();
   } catch (e) { toast(e.message); }
 }
-function openModal() { $('#modal').classList.add('on'); browse($('#pathInput').value.trim() || (state.id || '')); }
+
+function renderBrowser() {
+  const d = state.browse?.data;
+  if (!d) return;
+  $('#browsePath').value = d.path || '此电脑';
+  const box = $('#dirlist');
+  box.innerHTML = '';
+  if (state.browse.selected) {
+    box.appendChild(el('<div class="dsel" id="browseSel">已选择：<b>' + esc(state.browse.selected) + '</b></div>'));
+  }
+  if (d.roots && d.roots.length) {
+    box.appendChild(el('<div class="dsec">此电脑</div>'));
+    for (const r of d.roots) {
+      const row = el('<div class="drow"><span class="dico">▣</span>' + esc(r.name) + '</div>');
+      row.onclick = () => browse(r.path);
+      box.appendChild(row);
+    }
+  }
+  if (d.shortcuts && d.shortcuts.length) {
+    box.appendChild(el('<div class="dsec">快速位置</div>'));
+    for (const s of d.shortcuts) {
+      const row = el('<div class="drow"><span class="dico">◆</span>' + esc(s.name) + '<span class="sz">' + esc(s.path) + '</span></div>');
+      row.onclick = () => browse(s.path);
+      box.appendChild(row);
+    }
+  }
+  if (d.parent) {
+    const up = el('<div class="drow"><span class="dico">↑</span>上一级<span class="sz">' + esc(d.parent) + '</span></div>');
+    up.onclick = () => browse(d.parent);
+    box.appendChild(up);
+  }
+  if (d.isProject && d.path) {
+    const row = el('<div class="drow"><span class="dico">●</span>这个文件夹本身是工程<span class="bd">可直接用</span></div>');
+    row.onclick = () => selectBrowse(d.path, row, true);
+    row.ondblclick = () => { selectBrowse(d.path, row, true); useCurrent(); };
+    box.appendChild(row);
+  }
+  for (const x of d.dirs) {
+    const row = el('<div class="drow"><span class="dico">▸</span>' + esc(x.name) + (x.isProject ? '<span class="bd">工程</span>' : '') + '</div>');
+    row.onclick = () => browse(x.path);
+    box.appendChild(row);
+  }
+  for (const f of d.files || []) {
+    const badge = f.selectable ? '<span class="bd">' + esc(f.label || '可分析') + '</span>' : (f.label ? '<span class="dk">' + esc(f.label) + '</span>' : '');
+    const size = f.size >= 1024 ? (f.size / 1024 / 1024 >= 1 ? (f.size / 1024 / 1024).toFixed(1) + 'M' : Math.round(f.size / 1024) + 'K') : f.size + 'B';
+    const row = el('<div class="drow file' + (f.selectable ? '' : ' unpick') + '" title="' + esc(f.path) + '">'
+      + iconFor(f.name) + esc(f.name) + '<span class="sz">' + size + '</span>' + badge + '</div>');
+    if (f.selectable) {
+      row.onclick = () => selectBrowse(f.path, row, false);
+      row.ondblclick = () => { selectBrowse(f.path, row, false); useCurrent(); };
+    } else {
+      row.onclick = () => toast('这个文件不能直接分析；支持 .eprj3 / .eprj2 / .eprj / .net');
+    }
+    box.appendChild(row);
+  }
+  if (!d.dirs.length && !(d.files || []).length && !d.isProject) {
+    box.appendChild(el('<div class="drow unpick">（这个位置没有子目录或可分析文件）</div>'));
+  }
+  if (d.truncated) box.appendChild(el('<div class="drow unpick">（文件太多，只列了前 4000 项；可以继续输入路径跳转）</div>'));
+  updateBrowseFoot();
+}
+
+function selectBrowse(path, row, isDir = false) {
+  if (!state.browse) return;
+  state.browse.selected = path;
+  state.browse.selectedIsDir = isDir;
+  for (const r of document.querySelectorAll('#dirlist .drow.sel')) r.classList.remove('sel');
+  if (row) row.classList.add('sel');
+  let line = $('#browseSel');
+  if (!line) {
+    line = el('<div class="dsel" id="browseSel"></div>');
+    $('#dirlist').prepend(line);
+  }
+  line.innerHTML = '已选择：<b>' + esc(path) + '</b>';
+  updateBrowseFoot();
+}
+
+function updateBrowseFoot() {
+  const btn = $('#addCurrent');
+  if (!btn) return;
+  const sel = state.browse?.selected;
+  if (!sel) { btn.textContent = '用这个文件夹'; return; }
+  if (state.browse.selectedIsDir) { btn.textContent = '用这个文件夹'; return; }
+  btn.textContent = /\.eprj3$/i.test(sel) ? '用这个工程' : '用这个文件';
+}
+
+function browseChoice() {
+  return state.browse?.selected || state.browse?.data?.path || '';
+}
+
+function useCurrent() {
+  const p = browseChoice();
+  if (!p) { toast('先选一个工程文件夹或文件'); return; }
+  $('#pathInput').value = p;
+  closeModal();
+  run();
+}
+
+function openModal() {
+  $('#modal').classList.add('on');
+  let last = '';
+  try { last = localStorage.getItem('bw.browse') || ''; } catch {}
+  browse($('#pathInput').value.trim() || last || '');
+}
 function closeModal() { $('#modal').classList.remove('on'); }
 
 /* ---------- 绑定 ---------- */
@@ -693,9 +798,18 @@ $('#browseBtn').onclick = openModal;
 $('#closeModal').onclick = closeModal;
 $('#closeModal2').onclick = closeModal;
 $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
-$('#goBtn').onclick = () => browse($('#browsePath').value.trim());
-$('#browsePath').addEventListener('keydown', (e) => { if (e.key === 'Enter') browse($('#browsePath').value.trim()); });
-$('#addCurrent').onclick = () => { $('#pathInput').value = $('#browsePath').value; closeModal(); run(); };
+$('#goBtn').onclick = () => {
+  const v = $('#browsePath').value.trim();
+  browse(v === '此电脑' ? '' : v);
+};
+$('#browsePath').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const v = $('#browsePath').value.trim();
+    browse(v === '此电脑' ? '' : v);
+  }
+});
+$('#thisPc').onclick = () => browse('');
+$('#addCurrent').onclick = useCurrent;
 document.querySelectorAll('.act').forEach((b) => (b.onclick = () => setPanel(b.dataset.panel)));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 

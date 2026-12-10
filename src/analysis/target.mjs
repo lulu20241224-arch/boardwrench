@@ -1,6 +1,6 @@
 // 统一入口：给定一个目录，判断它是 .eprj3 文件夹、还是一堆 .eprj2/.eprj 文件，然后分析。
 // CLI 与界面都走这里，保证两边结论一致。
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { join, basename, dirname } from 'node:path';
 
 import { analyzeProject } from '../cli/main.mjs';
@@ -8,6 +8,8 @@ import { readEprj2, inspectEprj2 } from '../format/eprj2.mjs';
 import { buildGraphsFromEprj2 } from '../graph/from-eprj2.mjs';
 import { runAll } from '../checks/index.mjs';
 import { readBom, indexByDesignator } from '../format/bom.mjs';
+import { parseProtel2 } from '../format/netlist.mjs';
+import { buildGraph } from '../graph/build.mjs';
 
 const EPRJ2 = /\.(eprj2|eprj)$/i;
 const BOM_EXT = /\.(xlsx|csv|json)$/i;
@@ -73,20 +75,64 @@ export function readBomFiles(files) {
   return out;
 }
 
-/** 目录里有哪些可分析的工程文件 */
-export function detectKind(dir) {
+const NETLIST = /\.net$/i;
+const EPRO2 = /\.(epro2|epro)$/i;
+
+/** 一个路径是什么：目录工程、单个工程文件、网表、压缩包，或什么都不是 */
+export function detectKind(target) {
+  let st;
+  try {
+    st = statSync(target);
+  } catch {
+    return { kind: 'invalid', reason: '路径不存在' };
+  }
+  if (st.isFile()) {
+    const name = basename(target);
+    if (/\.eprj3$/i.test(name)) return { kind: 'eprj3', file: target };
+    if (EPRJ2.test(name)) return { kind: 'eprj2', files: [name], file: target };
+    if (EPRO2.test(name)) return { kind: 'epro2', files: [name], file: target };
+    if (NETLIST.test(name)) return { kind: 'netlist', file: target };
+    return { kind: 'none' };
+  }
   let names = [];
   try {
-    names = readdirSync(dir);
+    names = readdirSync(target);
   } catch {
     return { kind: 'invalid', reason: '目录读不了' };
   }
   if (names.some((n) => n.endsWith('.eprj3'))) return { kind: 'eprj3' };
   const eprj2 = names.filter((n) => EPRJ2.test(n));
   if (eprj2.length > 0) return { kind: 'eprj2', files: eprj2.sort() };
-  const epro2 = names.filter((n) => /\.(epro2|epro)$/i.test(n));
+  const epro2 = names.filter((n) => EPRO2.test(n));
   if (epro2.length > 0) return { kind: 'epro2', files: epro2.sort() };
+  if (names.filter((n) => NETLIST.test(n)).length > 0) return { kind: 'netlist', files: names.filter((n) => NETLIST.test(n)).sort() };
   return { kind: 'none' };
+}
+
+/** 单个网表文件：不经过工程目录，直接建图跑检查 */
+function analyzeNetlistFile(file, ctx = {}) {
+  const graph = buildGraph(parseProtel2(readFileSync(file, 'utf8')), file);
+  const run = runAll(graph, ctx);
+  let evaluated = 0;
+  let notEvaluated = 0;
+  for (const r of run.results) {
+    evaluated += r.stats.evaluated;
+    notEvaluated += r.stats.notEvaluated;
+  }
+  const label = basename(file);
+  return emptyCtx({
+    kind: 'netlist',
+    dir: dirname(file),
+    pages: [{ file, label, components: graph.components.length, nets: graph.nets.length, results: run.results }],
+    inputs: [{ file, label, components: graph.components.length, nets: graph.nets.length }],
+    results: run.results,
+    findings: run.findings,
+    summary: { evaluated, notEvaluated },
+    graphs: [graph],
+    bom: ctx.bom ?? null,
+    bomPage: ctx.bom ? label : null,
+    skipped: [],
+  });
 }
 
 function emptyCtx(extra = {}) {
@@ -94,33 +140,114 @@ function emptyCtx(extra = {}) {
 }
 
 /**
- * 分析一个目录（eprj3 文件夹，或装着 .eprj2/.eprj 的目录）。
- * @param {string} dir
+ * 分析一个路径：目录、.eprj3 清单、单个 .eprj2/.eprj，或单个 .net 网表。
+ * 界面上的「选择文件」也走这里，所以文件与目录的结论必须一致。
+ * @param {string} target
  * @param {object} ctx 传给检查的上下文（例如 {bom}）
  */
-export async function analyzeTarget(dir, ctx = {}) {
-  const kind = detectKind(dir);
+export async function analyzeTarget(target, ctx = {}) {
+  let st;
+  try {
+    st = statSync(target);
+  } catch {
+    throw new Error(`路径不存在：${target}`);
+  }
+
+  if (st.isFile()) {
+    const kind = detectKind(target);
+    if (kind.kind === 'eprj3') {
+      // 选的是工程清单：分析它所在的文件夹
+      const r = await analyzeTarget(dirname(target), ctx);
+      return { ...r, selectedFile: target };
+    }
+    if (kind.kind === 'eprj2') {
+      const dir = dirname(target);
+      const explicit = ctx.boms ?? (ctx.bom ? [ctx.bom] : []);
+      const auto = explicit.length === 0 ? readBomFiles(findBomFiles(dir)) : [];
+      const r = await analyzeEprj2(dir, [basename(target)], { ...ctx, boms: explicit.length ? explicit : auto });
+      return { ...r, kind: 'eprj2', selectedFile: target, autoBoms: auto.map((b) => b.file) };
+    }
+    if (kind.kind === 'netlist') {
+      const dir = dirname(target);
+      const explicit = ctx.boms ?? (ctx.bom ? [ctx.bom] : []);
+      const auto = explicit.length === 0 ? readBomFiles(findBomFiles(dir)) : [];
+      const r = analyzeNetlistFile(target, { ...ctx, bom: explicit[0] ?? auto[0] ?? null });
+      return { ...r, autoBoms: auto.map((b) => b.file) };
+    }
+    if (kind.kind === 'epro2') {
+      throw new Error('选的是 .epro2 压缩包。先用 `node tools/extract-eprj3.mjs <文件> <输出目录>` 转成 .eprj3 文件夹再分析');
+    }
+    throw new Error('这个文件不是可分析的工程（支持 .eprj3 / .eprj2 / .eprj / .net）');
+  }
+
+  const kind = detectKind(target);
   if (kind.kind === 'eprj3') {
     // 界面上只有一个输入框：工程目录里（或旁边 bom/ 目录）有 BOM 就自动用上，
     // 但只在至少匹配到一个位号时才算数，避免把别的工程的 BOM 拉进来造成满屏假缺失。
     const explicit = ctx.boms ?? (ctx.bom ? [ctx.bom] : []);
-    const auto = explicit.length === 0 ? readBomFiles(findBomFiles(dir)) : [];
-    const r = analyzeProject(dir, { ...ctx, boms: explicit.length ? explicit : auto });
+    const auto = explicit.length === 0 ? readBomFiles(findBomFiles(target)) : [];
+    const r = analyzeProject(target, { ...ctx, boms: explicit.length ? explicit : auto });
     return { ...r, kind: 'eprj3', autoBoms: auto.map((b) => b.file) };
   }
   if (kind.kind === 'none' || kind.kind === 'invalid') {
-    throw new Error('这个目录里既没有 .eprj3 清单，也没有 .eprj2 工程文件');
+    throw new Error('这个目录里既没有 .eprj3 清单，也没有 .eprj2 工程文件或 .net 网表');
   }
   if (kind.kind === 'epro2') {
     throw new Error('这个目录里是 .epro2 压缩包。先用 `node tools/extract-eprj3.mjs <文件> <输出目录>` 转成 .eprj3 文件夹再分析');
   }
+  if (kind.kind === 'netlist') {
+    const explicit = ctx.boms ?? (ctx.bom ? [ctx.bom] : []);
+    const auto = explicit.length === 0 ? readBomFiles(findBomFiles(target)) : [];
+    // 目录里有多份网表：各跑各的，合并成一份结果
+    const pages = [];
+    const findings = [];
+    const results = [];
+    const graphs = [];
+    let evaluated = 0;
+    let notEvaluated = 0;
+    let bomUsed = explicit[0] ?? null;
+    for (const name of kind.files) {
+      const file = join(target, name);
+      const r = analyzeNetlistFile(file, { ...ctx, bom: bomUsed });
+      pages.push(...r.pages);
+      findings.push(...r.findings);
+      results.push(...r.results);
+      graphs.push(...r.graphs);
+      evaluated += r.summary.evaluated;
+      notEvaluated += r.summary.notEvaluated;
+    }
+    const order = { error: 0, warn: 1, info: 2 };
+    findings.sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3));
+    return emptyCtx({
+      kind: 'netlist',
+      dir: target,
+      pages,
+      inputs: pages.map(({ file, label, components, nets }) => ({ file, label, components, nets })),
+      results,
+      findings,
+      summary: { evaluated, notEvaluated },
+      graphs,
+      bom: bomUsed,
+      bomPage: null,
+      skipped: [],
+      autoBoms: auto.map((b) => b.file),
+    });
+  }
 
+  const explicit = ctx.boms ?? (ctx.bom ? [ctx.bom] : []);
+  const auto = explicit.length === 0 ? readBomFiles(findBomFiles(target)) : [];
+  const r = await analyzeEprj2(target, kind.files, { ...ctx, boms: explicit.length ? explicit : auto });
+  return { ...r, autoBoms: auto.map((b) => b.file) };
+}
+
+/** 分析一个目录里的若干 .eprj2 文件 */
+async function analyzeEprj2(dir, names, ctx = {}) {
   const out = emptyCtx({ kind: 'eprj2', skipped: [], dir });
   // v2 的文档是 SQLite 里的 gzip JSONL，没有独立文件。
   // Agent 的 read_lines 仍要能读它们，所以把解码后的文本挂在 `文件#uuid` 这个虚拟路径上。
   out.virtualFiles = new Map();
   const boms = (ctx.boms ?? (ctx.bom ? [ctx.bom] : [])).filter(Boolean);
-  for (const name of kind.files) {
+  for (const name of names) {
     const file = join(dir, name);
     let project;
     try {

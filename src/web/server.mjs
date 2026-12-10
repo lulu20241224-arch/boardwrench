@@ -66,24 +66,72 @@ function readBody(req) {
   });
 }
 
-/** 目录里有没有工程（.eprj3 清单 或 .eprj2/.eprj 文件）；有就返回它的名字 */
-export function manifestOf(dir) {
+/** 把「.eprj3 清单文件」归一成它所在的工程目录；其余路径原样返回 */
+export function normalizeProjectPath(target) {
+  const abs = resolve(String(target));
   try {
-    const names = readdirSync(dir);
+    if (statSync(abs).isFile() && /\.eprj3$/i.test(abs)) return dirname(abs);
+  } catch {
+    /* 不存在就原样返回，交给上层报错 */
+  }
+  return abs;
+}
+
+/** 路径里有没有工程；有就返回它的名字（支持目录、.eprj3、.eprj2、.net） */
+export function manifestOf(target) {
+  const abs = normalizeProjectPath(target);
+  try {
+    const st = statSync(abs);
+    if (st.isFile()) {
+      const name = basename(abs);
+      if (/\.(eprj2|eprj)$/i.test(name)) return name.replace(/\.(eprj2|eprj)$/i, '');
+      if (/\.net$/i.test(name)) return name.replace(/\.net$/i, '');
+      return null;
+    }
+    const names = readdirSync(abs);
     const m = names.find((n) => n.endsWith('.eprj3'));
     if (m) return m.replace(/\.eprj3$/, '');
     const e2 = names.filter((n) => /\.(eprj2|eprj)$/i.test(n)).sort();
     if (e2.length === 1) return e2[0].replace(/\.(eprj2|eprj)$/i, '');
-    if (e2.length > 1) return basename(dir);
+    if (e2.length > 1) return basename(abs);
+    if (names.some((n) => /\.net$/i.test(n))) return basename(abs);
     return null;
   } catch {
     return null;
   }
 }
 
+/** 文件在界面上的分类：能不能当工程打开 */
+function fileKindOf(name) {
+  if (/\.eprj3$/i.test(name)) return { kind: 'project', label: '工程清单', selectable: true };
+  if (/\.(eprj2|eprj)$/i.test(name)) return { kind: 'project', label: '工程文件', selectable: true };
+  if (/\.net$/i.test(name)) return { kind: 'netlist', label: '网表', selectable: true };
+  if (/\.(epro2|epro)$/i.test(name)) return { kind: 'package', label: '需解包', selectable: false };
+  if (/\.(xlsx|csv|json)$/i.test(name) && /bom/i.test(name)) return { kind: 'bom', label: 'BOM', selectable: false };
+  return { kind: 'other', label: '', selectable: false };
+}
+
+/** Windows 列出盘符，其他系统给根目录 */
+function listRoots() {
+  if (process.platform === 'win32') {
+    const out = [];
+    for (let i = 65; i <= 90; i += 1) {
+      const d = `${String.fromCharCode(i)}:\\`;
+      if (existsSync(d)) out.push({ name: d.replace(/\\$/, ''), path: d });
+    }
+    return out;
+  }
+  return [{ name: '/', path: '/' }];
+}
+
 async function countEprj2Pages(dir) {
   let n = 0;
   try {
+    const st = statSync(dir);
+    if (st.isFile()) {
+      const d = await inspectEprj2(dir);
+      return (d.docTypes?.['1'] ?? 0) || 0;
+    }
     for (const name of readdirSync(dir)) {
       if (!/\.(eprj2|eprj)$/i.test(name)) continue;
       const d = await inspectEprj2(join(dir, name));
@@ -95,7 +143,17 @@ async function countEprj2Pages(dir) {
   return n;
 }
 
-function countPages(dir) {
+function countPages(target) {
+  const abs = normalizeProjectPath(target);
+  try {
+    const st = statSync(abs);
+    if (st.isFile()) {
+      if (/\.net$/i.test(abs)) return 1;
+      return 0; // .eprj2 需要读库，交给 withPages
+    }
+  } catch {
+    return 0;
+  }
   let n = 0;
   const walk = (d) => {
     for (const name of readdirSync(d)) {
@@ -112,11 +170,16 @@ function countPages(dir) {
     }
   };
   try {
-    walk(dir);
+    walk(abs);
   } catch {
     /* 忽略 */
   }
-  return n;
+  if (n > 0) return n;
+  try {
+    return readdirSync(abs).filter((name) => /\.net$/i.test(name)).length;
+  } catch {
+    return 0;
+  }
 }
 
 /** 扫描根目录下的工程（最多三层） */
@@ -133,7 +196,7 @@ export function findProjects(root) {
     // 有 .eprj3 清单，或者装着 .eprj2/.eprj，都算一个工程目录；但仍继续往下找，避免父目录挡住子工程
     // 根目录本身不算工程（它只是扫描起点），只在子目录里找
     const isProject =
-      names.some((n) => n.endsWith('.eprj3')) || names.some((n) => /\.(eprj2|eprj)$/i.test(n));
+      names.some((n) => n.endsWith('.eprj3')) || names.some((n) => /\.(eprj2|eprj)$/i.test(n)) || names.some((n) => /\.net$/i.test(n));
     if (isProject && depth > 0) out.push(resolve(dir));
     if (depth >= 3) return;
     for (const n of names) {
@@ -152,8 +215,24 @@ export function findProjects(root) {
 
 /** 嵌套文件树；只出目录与文件，隐藏点开头的 */
 export function projectTree(dir, findings = []) {
+  // 单文件工程：树里就一个文件
+  try {
+    if (statSync(dir).isFile()) {
+      const name = basename(dir);
+      const hit = findings.some((f) => {
+        const file = String(f.evidence?.[0]?.file ?? '').replace(/\\/g, '/');
+        return file === name || file.endsWith(`/${name}`) || file.startsWith(`${dir.replace(/\\/g, '/')}#`);
+      });
+      return [{ type: 'file', name, path: name, highlight: hit }];
+    }
+  } catch {
+    return [];
+  }
   const hits = new Set(
-    findings.map((f) => String(f.evidence?.[0]?.file ?? '').replace(/\\/g, '/')).filter(Boolean),
+    findings
+      .map((f) => String(f.evidence?.[0]?.file ?? '').replace(/\\/g, '/').split('#')[0])
+      .filter(Boolean)
+      .map((p) => (p.startsWith('/') || /^[A-Za-z]:/.test(p) ? relative(dir, p).split(sep).join('/') : p)),
   );
   const walk = (d) => {
     const dirs = [];
@@ -225,19 +304,20 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     const seen = new Set();
     const items = [];
     for (const p of store.projects) {
-      const exists = existsSync(p.path);
-      const manifest = exists ? manifestOf(p.path) : null;
-      seen.add(p.path);
+      const abs = normalizeProjectPath(p.path);
+      const exists = existsSync(abs);
+      const manifest = exists ? manifestOf(abs) : null;
+      seen.add(abs);
       items.push({
-        id: p.path,
+        id: abs,
         name: manifest || p.name,
-        parent: basename(dirname(p.path)),
-        path: p.path,
+        parent: basename(dirname(abs)),
+        path: abs,
         source: 'added',
         exists,
         valid: Boolean(manifest),
-        pages: exists && manifest ? countPages(p.path) : 0,
-        format: exists ? detectKind(p.path).kind : null,
+        pages: exists && manifest ? countPages(abs) : 0,
+        format: exists ? detectKind(abs).kind : null,
         lastOpenedAt: p.lastOpenedAt ?? null,
       });
     }
@@ -276,15 +356,24 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     return items;
   };
 
-  /** 校验并返回工程绝对路径 */
+  /** 校验并返回可分析的绝对路径（目录或单个 .eprj2/.net 文件） */
   const resolveProject = (id) => {
     if (!id) throw new Error('缺少工程 id');
-    const abs = resolve(String(id));
-    const known = store.projects.some((p) => p.path === abs);
+    const abs = normalizeProjectPath(id);
+    const known = store.projects.some((p) => normalizeProjectPath(p.path) === abs);
     const inRoot = abs === rootAbs || abs.startsWith(rootAbs + sep);
     if (!known && !inRoot) throw new Error('这个工程没有登记，也不是启动目录下的工程');
-    if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error('工程目录不存在');
-    if (!manifestOf(abs)) throw new Error('这个目录里既没有 .eprj3 清单，也没有 .eprj2 工程文件');
+    let st;
+    try {
+      st = statSync(abs);
+    } catch {
+      throw new Error('工程路径不存在');
+    }
+    if (st.isFile()) {
+      if (!/\.(eprj2|eprj|net)$/i.test(abs)) throw new Error('这个文件不是可分析的工程（支持 .eprj2 / .eprj / .net）');
+    } else if (!manifestOf(abs)) {
+      throw new Error('这个目录里既没有 .eprj3 清单，也没有 .eprj2 工程文件或 .net 网表');
+    }
     return abs;
   };
 
@@ -318,11 +407,12 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     }
   };
 
-  /** 统一的「分析一个目录」入口：自动带上目录里现成的 BOM，保证界面与 CLI 同结论。 */
+  /** 统一的「分析一个路径」入口：目录或单个文件；自动带上旁边现成的 BOM */
   const analyzeDir = async (abs) => {
     const kind = detectKind(abs).kind;
-    const boms = readBomFiles(findBomFiles(abs));
-    const ctx = kind === 'eprj3' ? analyzeProject(abs, { boms }) : await analyzeTarget(abs, { boms });
+    const baseDir = statSync(abs).isDirectory() ? abs : dirname(abs);
+    const boms = readBomFiles(findBomFiles(baseDir));
+    const ctx = await analyzeTarget(abs, { boms });
     return { kind, ctx, boms };
   };
 
@@ -370,11 +460,19 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     if (req.method === 'POST' && p === '/api/projects/add') {
       const body = await readBody(req);
       const raw = String(body.path ?? '').trim();
-      if (!raw) throw new Error('请填写工程目录路径');
-      const abs = resolve(raw);
-      if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error('目录不存在');
+      if (!raw) throw new Error('请填写工程目录或工程文件路径');
+      const abs = normalizeProjectPath(raw);
+      let st;
+      try {
+        st = statSync(abs);
+      } catch {
+        throw new Error(`路径不存在：${raw}`);
+      }
+      if (st.isFile() && !/\.(eprj2|eprj|net)$/i.test(abs)) {
+        throw new Error('这个文件不是可分析的工程（支持 .eprj3 / .eprj2 / .eprj / .net）');
+      }
       const manifest = manifestOf(abs);
-      if (!manifest) throw new Error('这个目录里既没有 .eprj3 清单，也没有 .eprj2 工程文件');
+      if (!manifest) throw new Error('这个位置里没有可分析的工程（.eprj3 / .eprj2 / .eprj / .net）');
       const { project } = addProject(store, abs);
       touchProject(store, project.path);
       persist();
@@ -413,32 +511,83 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     }
 
     if (req.method === 'GET' && p === '/api/browse') {
-      const raw = url.searchParams.get('path') || homedir();
-      const abs = resolve(raw);
-      if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new Error('目录不存在');
+      const rootList = listRoots();
+      const shortcuts = [
+        { name: '主目录', path: homedir() },
+        { name: '桌面', path: join(homedir(), 'Desktop') },
+        { name: '文档', path: join(homedir(), 'Documents') },
+        { name: '下载', path: join(homedir(), 'Downloads') },
+        { name: '工程根', path: rootAbs },
+      ].filter((x) => {
+        try {
+          return existsSync(x.path) && statSync(x.path).isDirectory();
+        } catch {
+          return false;
+        }
+      });
+
+      const raw = (url.searchParams.get('path') || '').trim();
+      // 空路径 = 「此电脑」：只回盘符与快捷位置
+      if (!raw || raw === 'thispc') {
+        json(res, 200, { path: '', parent: null, roots: rootList, shortcuts, isProject: false, dirs: [], files: [] });
+        return;
+      }
+
+      let abs = resolve(raw);
+      let selected = null;
+      let dir = abs;
+      let st;
+      try {
+        st = statSync(abs);
+      } catch {
+        throw new Error(`路径不存在：${raw}`);
+      }
+      if (st.isFile()) {
+        selected = abs;
+        dir = dirname(abs);
+      }
+      if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error('目录不存在');
+
       let names = [];
       try {
-        names = readdirSync(abs).sort();
+        names = readdirSync(dir).sort();
       } catch {
         throw new Error('没有权限读取这个目录');
       }
       const dirs = [];
-      for (const name of names) {
+      const files = [];
+      let fileTotal = 0;
+      let truncated = false;
+      for (const name of names.slice(0, 4000)) {
         if (name.startsWith('.') || name === 'node_modules') continue;
-        const full = join(abs, name);
+        const full = join(dir, name);
+        let fst;
         try {
-          if (!statSync(full).isDirectory()) continue;
+          fst = statSync(full);
         } catch {
           continue;
         }
-        const manifest = manifestOf(full);
-        dirs.push({ name, path: full, isProject: Boolean(manifest) });
+        if (fst.isDirectory()) {
+          dirs.push({ name, path: full, isProject: Boolean(manifestOf(full)) });
+        } else {
+          fileTotal += 1;
+          if (files.length >= 500) continue;
+          const info = fileKindOf(name);
+          files.push({ name, path: full, size: fst.size, kind: info.kind, label: info.label, selectable: info.selectable });
+        }
       }
+      if (names.length > 4000) truncated = true;
       json(res, 200, {
-        path: abs,
-        parent: dirname(abs) === abs ? null : dirname(abs),
-        isProject: Boolean(manifestOf(abs)),
+        path: dir,
+        parent: dirname(dir) === dir ? null : dirname(dir),
+        roots: rootList,
+        shortcuts,
+        selected,
+        isProject: Boolean(manifestOf(dir)),
         dirs,
+        files,
+        fileTotal,
+        truncated,
       });
       return;
     }

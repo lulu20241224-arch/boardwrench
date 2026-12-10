@@ -75,7 +75,7 @@ test('doctor：一条命令说清环境与已实现检查', () => {
 });
 
 test('不是工程目录 → 退出码 3，且不打印调用栈', () => {
-  const r = run(['check', '--project', join(root, 'samples', 'fixtures')]);
+  const r = run(['check', '--project', join(root, 'samples', '_platform')]);
   assert.equal(r.code, 3, r.stdout + r.stderr);
   assert.match(r.stderr, /无法分析/);
   assert.ok(!/\n\s+at /.test(r.stderr), `不该把调用栈丢给用户：${r.stderr}`);

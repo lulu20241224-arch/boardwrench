@@ -17,7 +17,7 @@
 输出  每条结论带位号、文件 + 行号、判据、下一步；拿不到证据的结论会被丢弃并计数
 ```
 
-**当前状态：v0.9.0。已实现 **8/13** 条工具；Agent 循环、证据闸门、工具轨迹、无模型降级都已跑通。
+**当前状态：v0.9.1。已实现 **8/13** 条工具；Agent 循环、证据闸门、工具轨迹、无模型降级都已跑通。
 
 两条入口：
 
@@ -89,10 +89,10 @@ summary  programmer v1/P1 是未接线的早期版本：CN2 排针完全悬空�
 
 ```bash
 # 主入口：Agent 分析（需要模型；零配置读本机 ~/.pi/agent）
-node bin/boardwrench.mjs analyze --project <工程目录> [--steps 7] [--bom <BOM>] [--out <目录>]
+node bin/boardwrench.mjs analyze --project <目录或文件> [--steps 7] [--bom <BOM>] [--out <目录>]
 
 # 只要确定性基线：不出网、不花 token
-node bin/boardwrench.mjs check   --project <工程目录> [--bom <BOM>] [--out <目录>] [--json]
+node bin/boardwrench.mjs check   --project <目录或文件> [--bom <BOM>] [--out <目录>] [--json]
 
 # 环境自检：Node / node:sqlite / 模型 / 已实现检查 / 下一步
 node bin/boardwrench.mjs doctor
@@ -115,8 +115,8 @@ Agent 未完成：未配置模型
 ### 演示
 
 ```bash
-npm test          # 159 项，不联网、不花 token
-npm run smoke     # 21 项演示链，其中包括用假模型跑通完整 Agent 循环
+npm test          # 162 项，不联网、不花 token
+npm run smoke     # 23 项演示链，其中包括用假模型跑通完整 Agent 循环
 npm run boardwrench
 ```
 
@@ -149,6 +149,10 @@ npm run boardwrench
 ```
 
 **主页只有一个输入框。** 粘工程路径 → 「让 Agent 分析」→ 结果往下流。
+
+「浏览…」能访问整台电脑：Windows 盘符、主目录/桌面/文档/下载都在，目录和文件一起列；
+可以直接选 `.eprj2` / `.eprj3` / `.net` 文件（`.eprj3` 会自动归一到它所在的工程目录），
+也可以选包含工程的文件夹。单击选中、双击直接用。
 
 界面上能直接看到 Agent 在做什么：
 
@@ -187,7 +191,7 @@ Agent 启动（deepseek-v4.1-flash），最多 7 步
 npm test
 ```
 
-159 项，约 15 秒，不需要客户端 / 网络 / API Key：
+162 项，约 15 秒，不需要客户端 / 网络 / API Key：
 
 | 测试 | 作用 |
 |---|---|
