@@ -24,3 +24,6 @@ samples/*.eprj2
 # 临时脚本与本地探针
 _*.mjs
 _*.json
+
+# 演示环境（可能含模型 Key）
+.demo/

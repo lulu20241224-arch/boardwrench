@@ -120,10 +120,13 @@ Agent 未完成：未配置模型
 ### 演示
 
 ```bash
-npm test          # 172 项，不联网、不花 token
-npm run smoke     # 23 项演示链，其中包括用假模型跑通完整 Agent 循环
-npm run boardwrench
+npm test            # 172 项，不联网、不花 token
+npm run smoke       # 23 项演示链，其中包括用假模型跑通完整 Agent 循环
+npm run demo:prepare  # 干净的 .demo/：预置工程、复用模型设置、预热客户端导出
+npm run demo:web      # http://127.0.0.1:4173，使用 .demo/
 ```
+
+录屏分镜、OBS 设置、60 秒/3 分钟脚本见 [`docs/demo.md`](docs/demo.md)。
 
 `npm run smoke` 会启动一个本地假模型，验证：工具调用 → 证据校验 → 编造行号被丢弃 → 报告落盘。CI 在 Windows/Ubuntu × Node 22/24 上跑同一套。
 
@@ -265,6 +268,7 @@ npm test
 | [`docs/cli.md`](docs/cli.md) | 入口设计与实现状态 |
 | [`docs/constraints.md`](docs/constraints.md) | 约束库 schema（当前只有 I2C 地址表） |
 | [`docs/verification.md`](docs/verification.md) | 技术验证记录（对账、旋转方向、坐标吸附） |
+| [`docs/demo.md`](docs/demo.md) | 演示环境、60 秒/3 分钟分镜、OBS 录制检查清单 |
 | [`docs/playbook.md`](docs/playbook.md) | 项目推进报告与风险登记册 |
 | [`LIMITATIONS.md`](LIMITATIONS.md) | 能力边界、证据语义、未实现项 |
 | [`SECURITY.md`](SECURITY.md) | 本地服务边界、模型数据流、历史清理 |

@@ -27,7 +27,9 @@
     "doctor": "node bin/boardwrench.mjs doctor",
     "test:json": "node bin/boardwrench.mjs check --project samples/real-01/eprj3 --json > out/summary.json",
     "smoke": "node tools/ci-smoke.mjs",
-    "demo:agent": "node bin/boardwrench.mjs analyze --project samples/real-01/eprj3 --steps 6 --out out/agent"
+    "demo:agent": "node bin/boardwrench.mjs analyze --project samples/real-01/eprj3 --steps 6 --out out/agent",
+    "demo:prepare": "node tools/prepare-demo.mjs",
+    "demo:web": "node bin/boardwrench-web.mjs --root .demo/root --port 4173 --home .demo"
   },
   "files": [
     "bin",
