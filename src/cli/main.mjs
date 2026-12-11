@@ -60,6 +60,10 @@ const HELP = `板手 BoardWrench v${VERSION}
   --no-ai        analyze 时禁用模型，只输出确定性基线
   --client       允许调用本机嘉立创EDA客户端（单文件 .eprj2 的 documents 为空时自动导出网表）
   --no-client    禁止调用客户端
+  --provider <id>  模型服务：deepseek / qwen（默认读 .boardwrench/settings.json）
+  --model <id>     模型：deepseek-chat / deepseek-reasoner / qwen-plus / qwen-max / ...
+  --api-key <key>  临时 API Key（优先于设置文件；不要写进命令历史）
+  --base-url <url> 自定义 OpenAI 兼容地址（一般不用填）
   --steps <N>    Agent 最大步数，默认 8
   --json         把结果打印成 JSON（不写文件）
   --help         显示本帮助
@@ -77,7 +81,7 @@ const HELP = `板手 BoardWrench v${VERSION}
  * @returns {{cmd:string|null, files:string[], out:string, json:boolean, help:boolean, version:boolean}}
  */
 export function parseArgs(argv) {
-  const opts = { cmd: null, files: [], out: 'out', bom: null, project: null, ai: false, json: false, help: false, version: false, noAi: false, steps: 8, client: undefined };
+  const opts = { cmd: null, files: [], out: 'out', bom: null, project: null, ai: false, json: false, help: false, version: false, noAi: false, steps: 8, client: undefined, provider: null, model: null, apiKey: null, baseUrl: null };
   const rest = [];
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -88,6 +92,19 @@ export function parseArgs(argv) {
     else if (a === '--no-ai') opts.noAi = true;
     else if (a === '--client') opts.client = true;
     else if (a === '--no-client') opts.client = false;
+    else if (a === '--provider') {
+      opts.provider = argv[i + 1] ?? null;
+      i += 1;
+    } else if (a === '--model') {
+      opts.model = argv[i + 1] ?? null;
+      i += 1;
+    } else if (a === '--api-key') {
+      opts.apiKey = argv[i + 1] ?? null;
+      i += 1;
+    } else if (a === '--base-url') {
+      opts.baseUrl = argv[i + 1] ?? null;
+      i += 1;
+    }
     else if (a.startsWith('--steps=')) opts.steps = Math.max(1, Math.min(20, Number(a.split('=')[1]) || 8));
     else if (a === '--steps') {
       opts.steps = Math.max(1, Math.min(20, Number(argv[i + 1]) || 8));
@@ -486,7 +503,15 @@ export async function main(argv = process.argv.slice(2)) {
     }
 
     const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
-    const provider = opts.noAi ? null : resolveProvider();
+    const provider = opts.noAi
+      ? null
+      : resolveProvider({
+          provider: opts.provider,
+          model: opts.model,
+          apiKey: opts.apiKey,
+          baseUrl: opts.baseUrl,
+          home: process.env.BOARDWRENCH_HOME || join(process.cwd(), '.boardwrench'),
+        });
     const human = !opts.json;
     const say = (line) => {
       if (human) process.stdout.write(`${line}\n`);
@@ -606,7 +631,13 @@ export async function main(argv = process.argv.slice(2)) {
   const generatedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
 
   if (opts.ai && ctx.findings.length > 0) {
-    const provider = resolveProvider();
+    const provider = resolveProvider({
+      provider: opts.provider,
+      model: opts.model,
+      apiKey: opts.apiKey,
+      baseUrl: opts.baseUrl,
+      home: process.env.BOARDWRENCH_HOME || join(process.cwd(), '.boardwrench'),
+    });
     if (!provider) {
       process.stdout.write('未配置模型，跳过误报仲裁。\n');
     } else {

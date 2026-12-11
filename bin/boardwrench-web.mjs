@@ -17,7 +17,14 @@ const port = Number(get('--port', 4173));
 const noAi = args.includes('--no-ai');
 const provider = noAi ? null : resolveProvider();
 
-const { port: actual } = await startServer({ root, port, home: home ? resolve(home) : null, provider });
+// 不传 provider：让服务端每次按 <home>/settings.json 解析，这样界面里换模型立即生效。
+// 只有 --no-ai 才显式传 null 关闭模型。
+const { port: actual } = await startServer({
+  root,
+  port,
+  home: home ? resolve(home) : null,
+  ...(noAi ? { provider: null } : {}),
+});
 
 process.stdout.write(`板手 BoardWrench\n`);
 process.stdout.write(`  界面   http://127.0.0.1:${actual}\n`);

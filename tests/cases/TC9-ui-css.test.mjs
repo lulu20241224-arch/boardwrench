@@ -63,6 +63,9 @@ test('页面骨架：一个输入框、一个分析按钮、一块结果区、�
   assert.ok(html.includes('class="activity"'));
   assert.ok(html.includes('data-panel="history"'), '侧边栏默认是对话记录');
   assert.ok(html.includes('已添加，点「分析」开始'), '选完文件只登记，不自动分析');
+  for (const id of ['provSel', 'modelSel', 'keyInput', 'baseInput', 'saveModel', 'testModel', 'clearKey']) {
+    assert.ok(html.includes('id="' + id + '"'), '模型设置缺 #' + id);
+  }
   assert.ok(html.includes('未解析到设计数据'), '空工程必须有明确状态，不能显示没有发现问题');
   assert.ok(html.includes('client_export_start'), '界面要能显示客户端导出进度');
   assert.equal((html.match(/id="pathInput"/g) || []).length, 1, '主页只该有一个工程输入框');

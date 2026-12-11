@@ -8,6 +8,8 @@ import { dirname } from 'node:path';
 import { checks } from '../checks/index.mjs';
 import { checkCatalog } from '../checks/catalog.mjs';
 import { resolveProvider } from '../ai/config.mjs';
+import { listProviders } from '../ai/providers.mjs';
+import { defaultHome, loadSettings, settingsView } from '../ai/settings.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -41,9 +43,26 @@ export async function runDoctor(version = '0.0.0') {
   lines.push(`node:sqlite ${sqlite.ok ? '✔' : '✘'} ${sqlite.detail}`);
   if (!sqlite.ok) warnings.push('缺少 node:sqlite：仍可分析 .eprj3 / 网表，但 .eprj2 不行');
 
-  const provider = resolveProvider();
-  lines.push(`模型        ${provider ? `✔ ${provider.label}（来自 ${provider.source}）` : '— 未配置（检查照常，追问/仲裁不可用）'}`);
-  if (!provider) warnings.push('未配置模型：自由问答与误报仲裁不可用，其余检查不受影响');
+  const home = defaultHome();
+  const provider = resolveProvider({ home });
+  const settings = settingsView(loadSettings(home));
+  lines.push(
+    `模型        ${
+      provider
+        ? `✔ ${provider.label}（来自 ${provider.source}）`
+        : settings.provider
+          ? `— 已选 ${settings.providerLabel} / ${settings.model}，但没有 API Key`
+          : '— 未配置（检查照常，追问/仲裁不可用）'
+    }`,
+  );
+  if (!provider) {
+    warnings.push(
+      settings.provider
+        ? `已选 ${settings.providerLabel}，请在本机界面「环境 → 模型」填入 API Key，或设置 ${listProviders().find((p) => p.id === settings.provider)?.keyEnv}`
+        : '未配置模型：自由问答与误报仲裁不可用，其余检查不受影响',
+    );
+  }
+  lines.push(`可用服务    ${listProviders().map((p) => `${p.label}(${p.models.map((m) => m.id).join('/')})`).join(' · ')}`);
 
   const catalog = checkCatalog();
   const implemented = new Set(checks.map((c) => c.meta.id));
@@ -57,9 +76,10 @@ export async function runDoctor(version = '0.0.0') {
   lines.push('');
   lines.push('下一步');
   lines.push('  1) node bin/boardwrench.mjs analyze --project <工程目录>   # Agent（需要模型）');
+  lines.push('     例：analyze --provider qwen --model qwen-plus --project <工程目录>');
   lines.push('  2) node bin/boardwrench.mjs check   --project <工程目录>   # 只要确定性基线');
   lines.push('  3) npm run boardwrench                                      # 本地界面（127.0.0.1）');
-  lines.push('  4) npm test                                                 # 166 项，不联网');
+  lines.push('  4) npm test                                                 # 171 项，不联网');
   if (warnings.length) {
     lines.push('');
     lines.push('注意');

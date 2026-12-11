@@ -12,6 +12,8 @@ import { checks } from '../checks/index.mjs';
 import { checkCatalog, coverageReport } from '../checks/catalog.mjs';
 import { coverageOf, statusOf } from '../report/status.mjs';
 import { resolveProvider } from '../ai/config.mjs';
+import { listProviders, providerOf, defaultModel } from '../ai/providers.mjs';
+import { loadSettings, saveSettings, settingsView } from '../ai/settings.mjs';
 import { arbitrate } from '../ai/arbitrate.mjs';
 import { runAgent } from '../agent/run.mjs';
 import { mergeFindings } from '../agent/validate.mjs';
@@ -273,7 +275,12 @@ export function projectTree(dir, findings = []) {
 export function createApp({ root = process.cwd(), home = null, provider = undefined, cacheDir = null, fetchImpl = undefined } = {}) {
   const rootAbs = resolve(root);
   const homeDir = home ? resolve(home) : join(process.cwd(), '.boardwrench');
-  const ai = provider === undefined ? resolveProvider() : provider;
+  // provider 参数用于测试；不传时按 <home>/settings.json + 环境变量 + pi 配置解析
+  let ai = provider === undefined ? resolveProvider({ home: homeDir }) : provider;
+  const refreshAi = () => {
+    if (provider === undefined) ai = resolveProvider({ home: homeDir });
+  };
+  const aiSettings = () => settingsView(loadSettings(homeDir));
 
   // 本地服务只该被本机页面访问。校验 Host/Origin 是防 DNS rebinding 的最低成本手段：
   // 恶意网页把自己的域名解析到 127.0.0.1 后，浏览器仍会带 Origin。
@@ -454,10 +461,15 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
     if (req.method === 'GET' && p === '/api/env') {
       const catalog = checkCatalog();
       const implemented = new Set(checks.map((c) => c.meta.id));
+      const settings = aiSettings();
       json(res, 200, {
         version: VERSION,
         model: ai ? ai.label : null,
         providerSource: ai ? ai.source : null,
+        provider: ai?.provider ?? settings.provider ?? null,
+        configured: Boolean(ai),
+        providers: listProviders(),
+        settings,
         root: rootAbs,
         home: homeDir,
         checks: checks.map((c) => ({ id: c.meta.id, title: c.meta.title })),
@@ -466,6 +478,58 @@ export function createApp({ root = process.cwd(), home = null, provider = undefi
         privacy: ai ? '追问与误报仲裁会把器件/网络摘要发送到模型服务' : null,
       });
       return;
+    }
+
+    if (req.method === 'POST' && p === '/api/settings') {
+      const body = await readBody(req);
+      const prev = loadSettings(homeDir);
+      const providerId = String(body.provider || prev.provider || '').toLowerCase();
+      if (!providerOf(providerId)) throw new Error('请选择模型服务（deepseek / qwen）');
+      if (body.baseUrl && !/^https?:\/\//i.test(String(body.baseUrl))) throw new Error('Base URL 必须是 http(s) 地址');
+      const apiKey = String(body.apiKey ?? '').trim();
+      const saved = saveSettings(homeDir, {
+        provider: providerId,
+        model: body.model ? String(body.model) : undefined,
+        baseUrl: body.baseUrl !== undefined ? String(body.baseUrl) : undefined,
+        apiKey: body.clearKey ? undefined : apiKey || undefined,
+        clearKey: Boolean(body.clearKey),
+      });
+      refreshAi();
+      json(res, 200, { settings: settingsView(saved), model: ai ? ai.label : null, configured: Boolean(ai) });
+      return;
+    }
+
+    if (req.method === 'POST' && p === '/api/models/test') {
+      const body = await readBody(req);
+      const prev = loadSettings(homeDir);
+      const providerId = String(body.provider || prev.provider || '').toLowerCase();
+      const def = providerOf(providerId);
+      if (!def) throw new Error('请选择模型服务（deepseek / qwen）');
+      const apiKey = String(body.apiKey ?? '').trim() || prev.apiKey || process.env[def.keyEnv] || '';
+      if (!apiKey) throw new Error(`缺少 ${def.label} 的 API Key`);
+      const baseUrl = String(body.baseUrl || (prev.provider === providerId && prev.baseUrl) || def.baseUrl).replace(/\/+$/, '');
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15_000);
+      try {
+        const resTest = await (fetchImpl ?? fetch)(`${baseUrl}/models`, {
+          headers: { authorization: `Bearer ${apiKey}` },
+          signal: ctrl.signal,
+        });
+        if (!resTest.ok) {
+          const text = await resTest.text().catch(() => '');
+          json(res, 200, { ok: false, error: `HTTP ${resTest.status}：${text.slice(0, 160)}` });
+          return;
+        }
+        const data = await resTest.json().catch(() => ({}));
+        const models = Array.isArray(data?.data) ? data.data.map((m) => m.id).filter(Boolean).slice(0, 30) : [];
+        json(res, 200, { ok: true, provider: providerId, model: body.model || prev.model || defaultModel(providerId), models });
+        return;
+      } catch (e) {
+        json(res, 200, { ok: false, error: String(e.message ?? e).slice(0, 200) });
+        return;
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
     if (req.method === 'GET' && p === '/api/projects') {

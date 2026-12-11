@@ -212,6 +212,20 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 .hbadge.warn{background:#3a2f18;color:#ffd68a}
 .answer.q{color:#9dc0ff}
 
+/* 模型设置 */
+.modelbox{padding:6px 14px 12px;font-size:12px;color:var(--fg2)}
+.modelbox .mrow{display:flex;align-items:center;gap:6px;padding:3px 0}
+.modelbox label{width:62px;color:var(--fg3);flex:0 0 auto;font-size:11px}
+.modelbox select,.modelbox input{flex:1;min-width:0;background:#0a0c10;border:1px solid var(--line);border-radius:5px;color:var(--fg);font:11.5px var(--mono);padding:4px 6px;outline:none}
+.modelbox select:focus,.modelbox input:focus{border-color:#3a4b6e}
+.modelbox .mbtns{display:flex;gap:6px;margin-top:7px}
+.modelbox .mbtns button{flex:1;border:1px solid var(--line);background:var(--bg3);color:var(--fg2);border-radius:5px;padding:5px 8px;cursor:pointer;font-size:11.5px}
+.modelbox .mbtns button:hover{color:var(--fg);border-color:#3a4560}
+.modelbox .mbtns button.primary{border-color:#2f4d80;background:#1b2c49;color:#cfe0ff}
+.modelnote{color:var(--fg3);font-size:10.5px;margin-top:6px;line-height:1.6;word-break:break-all}
+.modelnote.ok{color:#9ff0bd}
+.modelnote.bad{color:#ffb3b3}
+
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-thumb{background:#262c38;border-radius:6px;border:2px solid transparent;background-clip:content-box}
 ::-webkit-scrollbar-thumb:hover{background:#333b4a;background-clip:content-box}
@@ -246,6 +260,15 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
   </div>
   <div class="pane" id="paneInfo" hidden>
     <div class="kv" id="infoKv"></div>
+    <div class="side-head" style="height:28px"><span>模型</span></div>
+    <div class="modelbox">
+      <div class="mrow"><label>服务</label><select id="provSel"></select></div>
+      <div class="mrow"><label>模型</label><select id="modelSel"></select></div>
+      <div class="mrow"><label>API Key</label><input id="keyInput" type="password" spellcheck="false" autocomplete="off" placeholder="输入 API Key"></div>
+      <div class="mrow"><label>Base URL</label><input id="baseInput" spellcheck="false" placeholder="留空用默认地址"></div>
+      <div class="mbtns"><button class="primary" id="saveModel">保存</button><button id="testModel">测试连接</button><button id="clearKey" title="删除已保存的 Key">清除</button></div>
+      <div class="modelnote" id="modelNote"></div>
+    </div>
     <div class="side-head" style="height:28px"><span>检查项</span></div>
     <div class="checks" id="checks"></div>
   </div>
@@ -298,7 +321,7 @@ const ICONS = {
   '.eprj3': ['工','#e4e7ee'], '.eprj2': ['工','#c8b6ff'], '.eprj': ['工','#c8b6ff'],
   '.epro2': ['包','#8fa4c8'], '.net':['网','#f5c26b'], '.eblob':['图','#a0aec0'],
 };
-const state = { projects: [], id: null, panel: 'history', busy: false, results: 0, browse: null, conversations: [], conversationId: null };
+const state = { projects: [], id: null, panel: 'history', busy: false, results: 0, browse: null, conversations: [], conversationId: null, providers: [], modelSettings: null };
 
 function el(html) { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2600); }
@@ -427,6 +450,153 @@ async function clearHistory() {
     state.conversationId = null;
     renderHistory();
   } catch (e) { toast(e.message); }
+}
+
+/* ---------- 模型设置 ---------- */
+function providerDef(id) {
+  return (state.providers || []).find((p) => p.id === id) || null;
+}
+
+function fillModelOptions(providerId, current) {
+  const def = providerDef(providerId);
+  const sel = $('#modelSel');
+  sel.innerHTML = '';
+  if (!def) return;
+  for (const m of def.models) {
+    const o = document.createElement('option');
+    o.value = m.id;
+    o.textContent = m.label;
+    sel.appendChild(o);
+  }
+  if (current && !def.models.some((m) => m.id === current)) {
+    const o = document.createElement('option');
+    o.value = current;
+    o.textContent = '当前：' + current;
+    sel.appendChild(o);
+  }
+  sel.value = current || def.models[0]?.id || '';
+}
+
+function modelNote(text, cls) {
+  const box = $('#modelNote');
+  if (!box) return;
+  box.textContent = text;
+  box.className = 'modelnote' + (cls ? ' ' + cls : '');
+}
+
+function renderModelForm() {
+  const provSel = $('#provSel');
+  if (!provSel) return;
+  const settings = state.modelSettings || {};
+  const providers = state.providers || [];
+  provSel.innerHTML = '';
+  for (const p of providers) {
+    const o = document.createElement('option');
+    o.value = p.id;
+    o.textContent = p.label;
+    provSel.appendChild(o);
+  }
+  if (!providers.length) {
+    modelNote('没有可用模型服务');
+    return;
+  }
+  const provider = settings.provider && providers.some((p) => p.id === settings.provider) ? settings.provider : providers[0].id;
+  provSel.value = provider;
+  const def = providerDef(provider);
+  const same = settings.provider === provider;
+  fillModelOptions(provider, same ? settings.model : def.models[0]?.id);
+  $('#keyInput').value = '';
+  $('#keyInput').placeholder = same && settings.hasKey ? '已保存 ' + settings.keyHint + '，留空不改' : '输入 ' + def.label + ' 的 API Key';
+  $('#baseInput').value = same ? settings.baseUrl || '' : '';
+  $('#baseInput').placeholder = def.baseUrl;
+  const note = same && settings.hasKey
+    ? '已保存 Key：' + settings.keyHint
+    : '未保存 Key（' + def.keyEnv + ' 也可）';
+  modelNote(note + (state.env?.model ? ' · 当前生效：' + state.env.model : ''));
+}
+
+async function loadEnv() {
+  try {
+    const env = await api('/api/env');
+    state.env = env;
+    state.providers = env.providers || [];
+    state.modelSettings = env.settings || null;
+    $('#modelPill').textContent = '模型：' + (env.model || '未配置');
+    $('#infoKv').innerHTML = [
+      ['版本', env.version],
+      ['模型', env.model || '未配置（只能跑检查，不能追问）'],
+      ['服务', env.settings?.providerLabel ? env.settings.providerLabel + ' / ' + env.settings.model : env.providerSource || '—'],
+      ['Key', env.settings?.hasKey ? env.settings.keyHint : env.configured ? '来自环境变量 / pi 配置' : '未保存'],
+      ['工程根', env.root],
+      ['登记表', env.home + '/projects.json'],
+      ['覆盖', env.coverage ? env.coverage.implemented + '/' + env.coverage.total + ' 条检查已实现' : '—'],
+      ['隐私', env.privacy || '不调用模型'],
+    ].map(([k, v]) => '<div><b>' + k + '</b><span>' + esc(v) + '</span></div>').join('');
+    $('#checks').innerHTML = env.checks.map((c) => c.id + '  ' + c.title).join('<br>')
+      + (env.unimplemented && env.unimplemented.length
+        ? '<div style="margin-top:8px;color:var(--fg3)">未实现（沉默不代表没问题）：</div>'
+          + env.unimplemented.map((c) => c.id + '  ' + c.title).join('<br>')
+        : '');
+    renderModelForm();
+  } catch (e) {
+    modelNote('读取环境失败：' + e.message, 'bad');
+  }
+}
+
+async function saveModelSettings() {
+  const provider = $('#provSel').value;
+  const model = $('#modelSel').value;
+  if (!provider || !model) { modelNote('先选服务与模型', 'bad'); return; }
+  const body = { provider, model, baseUrl: $('#baseInput').value.trim() };
+  const key = $('#keyInput').value.trim();
+  if (key) body.apiKey = key;
+  try {
+    await api('/api/settings', body);
+    $('#keyInput').value = '';
+    await loadEnv();
+    modelNote('已保存：' + model + (key ? '（Key 已更新）' : ''), 'ok');
+    toast('模型设置已保存');
+  } catch (e) {
+    modelNote('保存失败：' + e.message, 'bad');
+  }
+}
+
+async function testModelConnection() {
+  const provider = $('#provSel').value;
+  const model = $('#modelSel').value;
+  if (!provider) { modelNote('先选服务', 'bad'); return; }
+  const body = { provider, model, baseUrl: $('#baseInput').value.trim() };
+  const key = $('#keyInput').value.trim();
+  if (key) body.apiKey = key;
+  const btn = $('#testModel');
+  btn.disabled = true;
+  modelNote('测试中…');
+  try {
+    const r = await api('/api/models/test', body);
+    if (r.ok) {
+      modelNote('连接成功 · ' + provider + ' · ' + (r.models?.length ? r.models.length + ' 个模型可见' : '服务可达'), 'ok');
+    } else {
+      modelNote('连接失败：' + (r.error || '未知错误'), 'bad');
+    }
+  } catch (e) {
+    modelNote('连接失败：' + e.message, 'bad');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function clearSavedKey() {
+  const provider = $('#provSel').value;
+  const model = $('#modelSel').value;
+  if (!provider) return;
+  if (!confirm('清除已保存的 API Key？')) return;
+  try {
+    await api('/api/settings', { provider, model, clearKey: true });
+    await loadEnv();
+    modelNote('已清除 Key', 'ok');
+  } catch (e) {
+    modelNote('清除失败：' + e.message, 'bad');
+  }
 }
 
 /* ---------- 工程列表 ---------- */
@@ -934,6 +1104,22 @@ $('#browsePath').addEventListener('keydown', (e) => {
 $('#thisPc').onclick = () => browse('');
 $('#addCurrent').onclick = useCurrent;
 $('#histSearch')?.addEventListener('input', renderHistory);
+$('#provSel')?.addEventListener('change', () => {
+  const id = $('#provSel').value;
+  const def = providerDef(id);
+  const settings = state.modelSettings || {};
+  const same = settings.provider === id;
+  fillModelOptions(id, same ? settings.model : def?.models?.[0]?.id);
+  $('#baseInput').value = same ? settings.baseUrl || '' : '';
+  $('#baseInput').placeholder = def?.baseUrl || '';
+  $('#keyInput').value = '';
+  $('#keyInput').placeholder = same && settings.hasKey ? '已保存 ' + settings.keyHint + '，留空不改' : '输入 ' + (def?.label || id) + ' 的 API Key';
+  modelNote(same && settings.hasKey ? '已保存 Key：' + settings.keyHint : '换服务后需要重新填 Key（' + (def?.keyEnv || '') + '）');
+});
+$('#saveModel')?.addEventListener('click', saveModelSettings);
+$('#testModel')?.addEventListener('click', testModelConnection);
+$('#clearKey')?.addEventListener('click', clearSavedKey);
+$('#modelPill')?.addEventListener('click', () => setPanel('info'));
 document.querySelectorAll('.act').forEach((b) => (b.onclick = () => setPanel(b.dataset.panel)));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
@@ -942,21 +1128,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal
   try { panel = localStorage.getItem('bw.panel') || 'history'; } catch {}
   if (!HEAD[panel]) panel = 'history';
   setPanel(panel);
-  try {
-    const env = await api('/api/env');
-    $('#modelPill').textContent = '模型：' + (env.model || '未配置');
-    $('#infoKv').innerHTML = [
-      ['版本', env.version], ['模型', env.model || '未配置（只能跑检查，不能追问）'],
-      ['模型来源', env.providerSource || '—'], ['工程根', env.root], ['登记表', env.home + '/projects.json'],
-      ['覆盖', (env.coverage ? env.coverage.implemented + '/' + env.coverage.total + ' 条检查已实现' : '—')],
-      ['隐私', env.privacy || '不调用模型'],
-    ].map(([k, v]) => '<div><b>' + k + '</b><span>' + esc(v) + '</span></div>').join('');
-    $('#checks').innerHTML = env.checks.map((c) => c.id + '  ' + c.title).join('<br>')
-      + (env.unimplemented && env.unimplemented.length
-        ? '<div style="margin-top:8px;color:var(--fg3)">未实现（沉默不代表没问题）：</div>'
-          + env.unimplemented.map((c) => c.id + '  ' + c.title).join('<br>')
-        : '');
-  } catch {}
+  await loadEnv();
   await loadProjects();
   await loadConversations();
   let last = null;

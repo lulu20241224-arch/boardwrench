@@ -17,7 +17,7 @@
 输出  每条结论带位号、文件 + 行号、判据、下一步；拿不到证据的结论会被丢弃并计数
 ```
 
-**当前状态：v0.9.3。已实现 **8/13** 条工具；Agent 循环、证据闸门、工具轨迹、无模型降级都已跑通。
+**当前状态：v0.9.4。已实现 **8/13** 条工具；Agent 循环、证据闸门、工具轨迹、无模型降级都已跑通。
 
 两条入口：
 
@@ -120,7 +120,7 @@ Agent 未完成：未配置模型
 ### 演示
 
 ```bash
-npm test          # 166 项，不联网、不花 token
+npm test          # 171 项，不联网、不花 token
 npm run smoke     # 23 项演示链，其中包括用假模型跑通完整 Agent 循环
 npm run boardwrench
 ```
@@ -186,8 +186,34 @@ Agent 启动（deepseek-v4.1-flash），最多 7 步
 
 ## 模型接入
 
-零配置：读 `~/.pi/agent/models.json` 与 `auth.json`；也可用
-`BOARDWRENCH_AI_BASE_URL / BOARDWRENCH_AI_API_KEY / BOARDWRENCH_AI_MODEL` 覆盖。`--no-ai` 真正关闭模型。
+### 在界面里选（推荐）
+
+`npm run boardwrench` → 左栏「环境」→「模型」：
+
+- **服务**：DeepSeek / 通义千问 Qwen
+- **模型**：DeepSeek Chat / DeepSeek Reasoner；Qwen Plus / Max / Turbo / Long
+- **API Key**：只写一次，之后显示为 `sk-…abcd`；留空保存表示不改
+- **Base URL**：留空用默认地址（代理/私有网关时可改）
+- **保存 / 测试连接 / 清除**
+
+| 服务 | 默认地址 | 模型 | Key 环境变量 |
+|---|---|---|---|
+| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat`、`deepseek-reasoner` | `DEEPSEEK_API_KEY` |
+| 通义千问 Qwen | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus`、`qwen-max`、`qwen-turbo`、`qwen-long` | `DASHSCOPE_API_KEY` |
+
+设置保存在本机 `.boardwrench/settings.json`（文件权限 600，目录已 gitignore）；`/api/env` 只返回脱敏后的 key。
+**Key 是明文存在本机，别把 `.boardwrench/` 提交或同步到公共位置。**
+
+### 命令行
+
+```bash
+boardwrench analyze --provider deepseek --model deepseek-chat --project <工程>
+boardwrench analyze --provider qwen --model qwen-plus --project <工程>
+# 也可以只配环境变量：DEEPSEEK_API_KEY / DASHSCOPE_API_KEY
+```
+
+优先级：显式参数 → `.boardwrench/settings.json` → `BOARDWRENCH_AI_*` → 服务商环境变量 → `~/.pi/agent`。
+`--no-ai` 真正关闭模型；没有可用模型时仍可跑确定性基线。
 
 | 用途 | 状态 | 约束 |
 |---|---|---|
@@ -204,7 +230,7 @@ Agent 启动（deepseek-v4.1-flash），最多 7 步
 npm test
 ```
 
-166 项，约 20 秒；不需要客户端 / 网络 / API Key。本机装了 `lceda-pro` 时会额外跑一次真实导出集成，没装就自动 skip：
+171 项，约 20 秒；不需要客户端 / 网络 / API Key。本机装了 `lceda-pro` 时会额外跑一次真实导出集成，没装就自动 skip：
 
 | 测试 | 作用 |
 |---|---|
@@ -223,6 +249,7 @@ npm test
 | `TC13-agent` | **Agent 契约**：工具循环、证据丢弃、不能删基线、可升级严重度、步数收尾、无模型降级、Web SSE |
 | `TC14-empty` | 空 `.eprj2` 不能显示「没有发现问题」；客户端导出（有客户端时）真实跑一遍 |
 | `TC15-conversations` | 分析记录：保存 / 列表 / 恢复 / 追问落库 / 删除 / 清空 |
+| `TC16-models` | 模型层：DeepSeek/Qwen 注册、显式参数、设置文件、脱敏、测试连接、换服务不串 Key |
 | `CH-00/01/03/06/07/08/09/11-*` | 每条工具的正例与反例 |
 
 ## 内部文档
