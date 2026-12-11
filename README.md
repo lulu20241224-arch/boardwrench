@@ -17,7 +17,7 @@
 输出  每条结论带位号、文件 + 行号、判据、下一步；拿不到证据的结论会被丢弃并计数
 ```
 
-**当前状态：v0.9.4。已实现 **8/13** 条工具；Agent 循环、证据闸门、工具轨迹、无模型降级都已跑通。
+**当前状态：v0.9.5。已实现 **8/13** 条工具；Agent 循环、证据闸门、工具轨迹、无模型降级都已跑通。
 
 两条入口：
 
@@ -120,7 +120,7 @@ Agent 未完成：未配置模型
 ### 演示
 
 ```bash
-npm test          # 171 项，不联网、不花 token
+npm test          # 172 项，不联网、不花 token
 npm run smoke     # 23 项演示链，其中包括用假模型跑通完整 Agent 循环
 npm run boardwrench
 ```
@@ -190,8 +190,8 @@ Agent 启动（deepseek-v4.1-flash），最多 7 步
 
 `npm run boardwrench` → 左栏「环境」→「模型」：
 
-- **服务**：DeepSeek / 通义千问 Qwen
-- **模型**：DeepSeek Chat / DeepSeek Reasoner；Qwen Plus / Max / Turbo / Long
+- **服务**：DeepSeek / 通义千问 Qwen / 硅基流动 SiliconFlow
+- **模型**：DeepSeek Chat / Reasoner；Qwen Plus / Max / Turbo / Long；SiliconFlow 上的 DeepSeek V3/R1、Qwen2.5 72B/Coder 等
 - **API Key**：只写一次，之后显示为 `sk-…abcd`；留空保存表示不改
 - **Base URL**：留空用默认地址（代理/私有网关时可改）
 - **保存 / 测试连接 / 清除**
@@ -200,8 +200,10 @@ Agent 启动（deepseek-v4.1-flash），最多 7 步
 |---|---|---|---|
 | DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat`、`deepseek-reasoner` | `DEEPSEEK_API_KEY` |
 | 通义千问 Qwen | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus`、`qwen-max`、`qwen-turbo`、`qwen-long` | `DASHSCOPE_API_KEY` |
+| 硅基流动 SiliconFlow | `https://api.siliconflow.cn/v1` | `deepseek-ai/DeepSeek-V3`、`deepseek-ai/DeepSeek-R1`、`Qwen/Qwen2.5-72B-Instruct`、`Qwen/Qwen2.5-Coder-32B-Instruct` 等 | `SILICONFLOW_API_KEY` |
 
 设置保存在本机 `.boardwrench/settings.json`（文件权限 600，目录已 gitignore）；`/api/env` 只返回脱敏后的 key。
+硅基流动国内站是 `api.siliconflow.cn`，海外站可把 Base URL 改成 `https://api.siliconflow.com/v1`。
 **Key 是明文存在本机，别把 `.boardwrench/` 提交或同步到公共位置。**
 
 ### 命令行
@@ -209,6 +211,7 @@ Agent 启动（deepseek-v4.1-flash），最多 7 步
 ```bash
 boardwrench analyze --provider deepseek --model deepseek-chat --project <工程>
 boardwrench analyze --provider qwen --model qwen-plus --project <工程>
+boardwrench analyze --provider siliconflow --model deepseek-ai/DeepSeek-V3 --project <工程>
 # 也可以只配环境变量：DEEPSEEK_API_KEY / DASHSCOPE_API_KEY
 ```
 
@@ -230,7 +233,7 @@ boardwrench analyze --provider qwen --model qwen-plus --project <工程>
 npm test
 ```
 
-171 项，约 20 秒；不需要客户端 / 网络 / API Key。本机装了 `lceda-pro` 时会额外跑一次真实导出集成，没装就自动 skip：
+172 项，约 20 秒；不需要客户端 / 网络 / API Key。本机装了 `lceda-pro` 时会额外跑一次真实导出集成，没装就自动 skip：
 
 | 测试 | 作用 |
 |---|---|

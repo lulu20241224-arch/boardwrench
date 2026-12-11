@@ -27,6 +27,22 @@ export const PROVIDERS = {
       { id: 'qwen-long', label: 'Qwen Long（长文）' },
     ],
   },
+  siliconflow: {
+    id: 'siliconflow',
+    label: '硅基流动 SiliconFlow',
+    // 国内站；海外站是 https://api.siliconflow.com/v1，可在 Base URL 里改
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    keyEnv: 'SILICONFLOW_API_KEY',
+    keyUrl: 'https://cloud.siliconflow.cn/account/ak',
+    note: '聚合多家开源模型（DeepSeek / Qwen / GLM 等），OpenAI 兼容接口',
+    models: [
+      { id: 'deepseek-ai/DeepSeek-V3', label: 'DeepSeek V3（硅基流动）' },
+      { id: 'deepseek-ai/DeepSeek-R1', label: 'DeepSeek R1（硅基流动）' },
+      { id: 'Qwen/Qwen2.5-72B-Instruct', label: 'Qwen2.5 72B' },
+      { id: 'Qwen/Qwen2.5-Coder-32B-Instruct', label: 'Qwen2.5 Coder 32B' },
+      { id: 'Qwen/Qwen2.5-7B-Instruct', label: 'Qwen2.5 7B（免费档常见）' },
+    ],
+  },
 };
 
 export const PROVIDER_IDS = Object.keys(PROVIDERS);

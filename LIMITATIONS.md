@@ -1,6 +1,6 @@
 # 已知限制
 
-最后更新：v0.9.4（2026-12-10）。这份文件写「现在能做什么、不能做什么、为什么」，不写愿景。
+最后更新：v0.9.5（2026-12-10）。这份文件写「现在能做什么、不能做什么、为什么」，不写愿景。
 
 ## 一、当前状态
 
@@ -13,7 +13,7 @@
 | 输出 | `REPORT.md` + 单文件 `REPORT.html`；终端摘要；`--json` 稳定摘要 |
 | 证据 | 每条结论带文件 + 行号；`TC10-evidence` 逐条验证文件存在、行号不越界 |
 | 报告语义 | 通过 / 部分未判定 / 未判定 / 不适用 / 有问题；未判定不会被算成通过 |
-| 测试 | 171 项，`npm test` 约 20 秒；不需要客户端 / 网络 / API Key |
+| 测试 | 172 项，`npm test` 约 20 秒；不需要客户端 / 网络 / API Key |
 | 界面 | `npm run boardwrench`，127.0.0.1；左栏统一管理分析记录（恢复/删除/清空/搜索）；选择只登记，点「分析」才运行 |
 | 模型 | Agent 分析 + 误报仲裁 + 对话解释已实现；界面可选 DeepSeek / Qwen；约束抽取、补丁闭环、`human_ask`、`locate` 未实现 |
 | 评测案例 | 0 个（只有格式模板）；`evals/report.mjs` 未写 |
@@ -41,7 +41,7 @@
 4. **属性来源**：IC 的 `Maximum Input Voltage` 等在 DEVICE 库文档里；电容/电阻的 `Value` 在图页属性里。
    两种来源都记录文件与行号，缺来源时退到器件行。
 
-## 三·五、Agent 的边界（v0.9.4）
+## 三·五、Agent 的边界（v0.9.5）
 
 | 项 | 现在 | 含义 |
 |---|---|---|
@@ -69,7 +69,7 @@
 
 ## 三·六、模型层
 
-- 界面里可选 **DeepSeek**（chat/reasoner）与 **通义千问 Qwen**（plus/max/turbo/long）；两者都走 OpenAI 兼容接口。
+- 界面里可选 **DeepSeek**（chat/reasoner）、**通义千问 Qwen**（plus/max/turbo/long）与 **硅基流动 SiliconFlow**（DeepSeek V3/R1、Qwen2.5 72B/Coder 等）；都走 OpenAI 兼容接口。
 - 设置存在 `.boardwrench/settings.json`：**API Key 明文**（文件权限 600，Windows 上 chmod 基本无效），目录已 gitignore。没有系统钥匙串集成。
 - 「测试连接」调的是 `${baseUrl}/models`，只能证明地址与 Key 可用，不能证明所选模型在账号下一定有权限；最终以实际分析调用为准。
 - 换服务商时不会沿用上一家的 Key/model（防止拿 DeepSeek Key 调 Qwen），需要重新填。

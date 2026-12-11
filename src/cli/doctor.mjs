@@ -79,7 +79,7 @@ export async function runDoctor(version = '0.0.0') {
   lines.push('     例：analyze --provider qwen --model qwen-plus --project <工程目录>');
   lines.push('  2) node bin/boardwrench.mjs check   --project <工程目录>   # 只要确定性基线');
   lines.push('  3) npm run boardwrench                                      # 本地界面（127.0.0.1）');
-  lines.push('  4) npm test                                                 # 171 项，不联网');
+  lines.push('  4) npm test                                                 # 172 项，不联网');
   if (warnings.length) {
     lines.push('');
     lines.push('注意');

@@ -16,7 +16,7 @@ const root = join(here, '..', '..', 'samples');
 
 test('服务注册表：DeepSeek 与 Qwen 的默认地址与模型', () => {
   const list = listProviders();
-  assert.deepEqual(list.map((p) => p.id).sort(), ['deepseek', 'qwen']);
+  assert.deepEqual(list.map((p) => p.id).sort(), ['deepseek', 'qwen', 'siliconflow']);
   const ds = providerOf('deepseek');
   const qw = providerOf('qwen');
   assert.equal(ds.baseUrl, 'https://api.deepseek.com/v1');
@@ -24,6 +24,18 @@ test('服务注册表：DeepSeek 与 Qwen 的默认地址与模型', () => {
   assert.equal(qw.baseUrl, 'https://dashscope.aliyuncs.com/compatible-mode/v1');
   assert.ok(qw.models.some((m) => m.id === 'qwen-plus'));
   assert.equal(providerOf('nope'), null);
+});
+
+test('硅基流动：默认地址与聚合模型，模型名可带斜杠', () => {
+  const sf = providerOf('siliconflow');
+  assert.equal(sf.baseUrl, 'https://api.siliconflow.cn/v1');
+  assert.ok(sf.models.some((m) => m.id === 'deepseek-ai/DeepSeek-V3'));
+  assert.ok(sf.models.some((m) => m.id === 'Qwen/Qwen2.5-72B-Instruct'));
+  const r = resolveProvider({ provider: 'siliconflow', model: 'deepseek-ai/DeepSeek-R1', apiKey: 'sk-sf' });
+  assert.equal(r.provider, 'siliconflow');
+  assert.equal(r.baseUrl, 'https://api.siliconflow.cn/v1');
+  assert.equal(r.model, 'deepseek-ai/DeepSeek-R1');
+  assert.match(r.label, /硅基流动/);
 });
 
 test('显式参数优先：provider/model/apiKey 直接组出 provider', () => {
