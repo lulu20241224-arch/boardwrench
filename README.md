@@ -64,7 +64,7 @@ npm run boardwrench
 http://127.0.0.1:4173
 ```
 
-Windows 上用 PowerShell / CMD 也是同样三条命令。仓库是私有的，clone 前需要该仓库的访问权限。
+Windows 上用 PowerShell / CMD 也是同样的命令。仓库是私有的，clone 前需要该仓库的访问权限。
 
 ## 配置模型
 
@@ -122,7 +122,7 @@ node bin/boardwrench.mjs check samples/real-01/netlist/page_programmer-v1.net
 .boardwrench/settings.json          模型配置（含 Key，已 gitignore）
 .boardwrench/reports/<工程>/         REPORT.md / REPORT.html
 .boardwrench/conversations/          对话记录，可在界面里恢复/删除
-out/exports/                        客户端导出的网表与 BOM（如用到）
+.boardwrench/exports/ 或 out/exports/   客户端导出的网表与 BOM（如用到）
 ```
 
 报告写到哪、历史记录在哪，界面上都能直接打开或复制路径。
