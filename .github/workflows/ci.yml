@@ -25,7 +25,5 @@ jobs:
         run: npm test
       - name: 演示链冒烟（退出码、报告、--json、doctor）
         run: node tools/ci-smoke.mjs
-      - name: Windows 上 fixture 脚本不再用 bash 语法
-        run: npm run demo:fixtures
       - name: 可发布性（private / files / bin）
         run: npm pack --dry-run

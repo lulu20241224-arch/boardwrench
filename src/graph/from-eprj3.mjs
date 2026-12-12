@@ -13,7 +13,7 @@ const key = (x, y) => `${Number(x).toFixed(3)},${Number(y).toFixed(3)}`;
  *
  * ⚠️ rotation 在 .eprj3 本地文件里是**顺时针**为正，与官方文档写的"逆时针为正"相反。
  * 实测依据：按顺时针算，46 个已知引脚全部落到客户端网表所说的网络上；
- * 按逆时针算只有 34 个对得上。见 docs/verification.md。
+ * 按逆时针算只有 34 个对得上。
  */
 export function transformPin(px, py, comp) {
   const x = comp.isMirror ? -px : px;

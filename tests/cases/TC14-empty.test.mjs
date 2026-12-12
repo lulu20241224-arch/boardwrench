@@ -111,7 +111,7 @@ test('Web /api/analyze：空工程返回 empty，不跑 Agent，报告不说「�
   }
 });
 
-test('客户端导出：documents 为空的 .eprj2 能导出网表后再分析', async (t) => {
+test('客户端导出：documents 为空的 .eprj2 能导出网表后再分析', { skip: process.env.BW_CLIENT_TEST !== '1' ? '设置 BW_CLIENT_TEST=1 运行真实客户端导出' : false }, async (t) => {
   const file = join(root, 'EDA测试工程', 'LED灯.eprj2');
   if (!existsSync(file)) {
     t.skip('样例 LED灯.eprj2 不在仓库里（私有工程）');

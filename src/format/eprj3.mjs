@@ -5,7 +5,7 @@
 //   内层 原子数据；内层为空字符串表示这条记录被删除
 // 合并规则：同 type+id 保留 ticket 更大者；ticket 相同保留文档头 client 更小者。
 //
-// 踩过的坑（见 docs/verification.md）：
+// 踩过的坑：
 //   - DOCHEAD 没有 id，内层必有 docType / uuid / client
 //   - client 不恒为十六进制（`...#api-source`、`folder-recover` 都出现过），按字符串比
 //   - .eprj3 清单文件是 {profile:{...}} 的普通 JSON，不是记录流

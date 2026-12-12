@@ -52,7 +52,7 @@
 
 ## 约束从哪来
 
-依赖手册参数的 4 条（CH-07/08/09/10）走四级来源，详细规范见 [`constraints.md`](constraints.md)：
+依赖手册参数的 4 条（CH-07/08/09/10）走四级来源，详细规范见 [`constraints/i2c-addresses.json`](../constraints/i2c-addresses.json) 与 [`LIMITATIONS.md`](../LIMITATIONS.md)：
 
 ```
 零级 网表自带（立创器件属性：Maximum Input Voltage / Vceo / Ic / Pd / Datasheet / Supplier Part）

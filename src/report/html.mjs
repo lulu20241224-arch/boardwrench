@@ -104,7 +104,7 @@ ${empty ? `<div class="card error"><h3>没有解析到任何原理图页<span cl
   <span class="chip"><b>${summary.evaluated}</b> 项判定</span>
   <span class="chip ${coverage.notEvaluated > 0 ? 'warn' : ''}"><b>${summary.notEvaluated}</b> 项未判定（缺数据，不等于通过）</span>
 </div>
-${coverage.notEvaluated > 0 ? `<p class="meta">注意：未判定项占 ${(100 - coverage.ratio * 100).toFixed(0)}%，它们没有结论。补齐方式见 <code>docs/constraints.md</code>。</p>` : ''}
+${coverage.notEvaluated > 0 ? `<p class="meta">注意：未判定项占 ${(100 - coverage.ratio * 100).toFixed(0)}%，它们没有结论。补齐方式见 <code>LIMITATIONS.md</code>。</p>` : ''}
 
 ${ctx.agent ? `<h2>Agent 分析</h2>
 <p class="meta">模型 <code>${esc(ctx.agent.provider)}</code> · ${ctx.agent.steps.length} 步 · 工具 ${ctx.agent.toolCalls} 次 · 丢弃无证据结论 ${ctx.agent.rejected.length} 条 · token ${ctx.agent.tokens.total}</p>

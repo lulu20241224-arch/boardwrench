@@ -164,7 +164,7 @@ export function renderMarkdown(ctx) {
       out.push(`- ${r.meta.id} ${r.meta.title}：${r.stats.notEvaluated} 项缺少参数，无法判定。`);
     }
     out.push('');
-    out.push('缺的是器件手册参数（耐压、Vceo 等）。补齐方式见 `docs/constraints.md`。');
+    out.push('缺的是器件手册参数（耐压、Vceo 等）。补齐方式见 `LIMITATIONS.md`。');
     out.push('');
   }
 
