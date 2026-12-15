@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// 一条命令跑完整演示链：CLI 退出码、报告落盘、--json、doctor、三条入口。
-// CI 用它，人和评委也用它：不依赖客户端、不联网、不花 token。
+// 一条命令跑完整演示链：CLI 退出码、报告落盘、--json、doctor、Agent 循环。
+// CI 用它：不依赖客户端、不联网、不花 token。
 import { spawnSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = join(ROOT, 'bin', 'boardwrench.mjs');
+const FX = join(ROOT, 'samples', 'fixtures');
 const out = mkdtempSync(join(tmpdir(), 'bw-smoke-'));
 
 const failures = [];
@@ -29,32 +30,27 @@ const check = (name, ok, detail = '') => {
   if (!ok) failures.push(name);
 };
 
-const v1 = run(['check', join(ROOT, 'samples/real-01/netlist/page_programmer-v1.net'), '--out', join(out, 'v1')]);
-check('v1 网表退出码 1（CN2 悬空）', v1.status === 1, `status=${v1.status}`);
-check('v1 报告落盘', existsSync(join(out, 'v1', 'REPORT.md')) && existsSync(join(out, 'v1', 'REPORT.html')));
-if (existsSync(join(out, 'v1', 'REPORT.md'))) {
-  const md = readFileSync(join(out, 'v1', 'REPORT.md'), 'utf8');
-  check('报告含证据行号', /page_programmer-v1\.net:\d+/.test(md));
-  check('报告不把未判定写成「4 条检查」', !/只覆盖已实现的 4 条/.test(md));
-}
+// 1) 合格网表：0 问题、两份报告
+const ok = run(['check', join(FX, 'i2c-ok.net'), '--out', join(out, 'ok')]);
+check('合格网表退出码 0', ok.status === 0, `status=${ok.status}`);
+check('报告落盘', existsSync(join(out, 'ok', 'REPORT.md')) && existsSync(join(out, 'ok', 'REPORT.html')));
 
-const v2 = run(['check', join(ROOT, 'samples/real-01/netlist/page_programmer-v2.net'), '--out', join(out, 'v2')]);
-check('v2 网表退出码 0（修好）', v2.status === 0, `status=${v2.status}`);
+// 2) 问题网表：退出 1、证据有行号
+const bad = run(['check', join(FX, 'spi-cs-shared.net'), '--out', join(out, 'bad')]);
+check('问题网表退出码 1', bad.status === 1, `status=${bad.status}`);
+const badMd = existsSync(join(out, 'bad', 'REPORT.md')) ? readFileSync(join(out, 'bad', 'REPORT.md'), 'utf8') : '';
+check('报告含 CH-08 与文件行号', /CH-08/.test(badMd) && /spi-cs-shared\.net:\d+/.test(badMd));
+check('报告不写旧的「4 条检查」', !/只覆盖已实现的 4 条/.test(badMd));
 
-const project = run(['check', '--project', join(ROOT, 'samples/real-01/eprj3'), '--out', join(out, 'proj')]);
-check('eprj3 直读退出码 1', project.status === 1, `status=${project.status}`);
+// 3) 目录作为网表集合：多页 / 多问题 / 未实现检查
+const proj = run(['check', '--project', FX, '--out', join(out, 'proj')]);
+check('网表目录退出码 1', proj.status === 1, `status=${proj.status}`);
+const projMd = existsSync(join(out, 'proj', 'REPORT.md')) ? readFileSync(join(out, 'proj', 'REPORT.md'), 'utf8') : '';
+check('报告列出未实现检查', /未实现的检查/.test(projMd) && /CH-10/.test(projMd));
+check('报告写清未判定不等于通过', /未判定/.test(projMd));
 
-const manifest = run(['check', '--project', join(ROOT, 'samples/real-01/eprj3/real-01.eprj3'), '--out', join(out, 'manifest')]);
-check('直接选 .eprj3 清单文件也能分析', manifest.status === 1, `status=${manifest.status}`);
-
-const oneNet = run(['check', '--project', join(ROOT, 'samples/real-01/netlist/page_programmer-v1.net'), '--out', join(out, 'one')]);
-check('直接选 .net 文件也能分析', oneNet.status === 1 && existsSync(join(out, 'one', 'REPORT.md')), `status=${oneNet.status}`);
-const projectMd = existsSync(join(out, 'proj', 'REPORT.md')) ? readFileSync(join(out, 'proj', 'REPORT.md'), 'utf8') : '';
-check('eprj3 报告自动用上 BOM', /BOM：/.test(projectMd) && /匹配到/.test(projectMd));
-check('eprj3 报告列出未实现检查', /未实现的检查/.test(projectMd) && /CH-10/.test(projectMd));
-check('eprj3 引脚证据指向符号库', /symbol\/CH340C\.esym:\d+/.test(projectMd));
-
-const json = run(['check', '--project', join(ROOT, 'samples/real-01/eprj3'), '--json']);
+// 4) --json：可解析、摘要不塞整张图
+const json = run(['check', '--project', FX, '--json']);
 let parsed = null;
 try {
   parsed = JSON.parse(json.stdout);
@@ -62,34 +58,35 @@ try {
   /* 下面会判 */
 }
 check('--json 可解析且是摘要', Boolean(parsed) && parsed.coverage && parsed.results.length > 0);
-check('--json 不再塞整张图', json.stdout.length < 200_000, `${json.stdout.length} 字节`);
+check('--json 不塞整张图', json.stdout.length < 200_000, `${json.stdout.length} 字节`);
 check('--json 列出未实现检查', Boolean(parsed?.coverage?.missing?.includes('CH-10')));
 
+// 5) doctor 与非工程目录
 const doctor = run(['doctor']);
 check('doctor 退出码 0', doctor.status === 0);
-check('doctor 报告 node:sqlite 与检查覆盖', /node:sqlite/.test(doctor.stdout) && /8\/13/.test(doctor.stdout));
+check('doctor 报 node:sqlite 与检查覆盖', /node:sqlite/.test(doctor.stdout) && /8\/13/.test(doctor.stdout));
+const notProj = run(['check', '--project', join(ROOT, 'samples/_platform')]);
+check('非工程目录退出码 3 且无调用栈', notProj.status === 3 && !/\n\s+at /.test(notProj.stderr));
 
-const bad = run(['check', '--project', join(ROOT, 'samples/_platform')]);
-check('非工程目录退出码 3 且无调用栈', bad.status === 3 && !/\n\s+at /.test(bad.stderr));
+// 6) 没有模型时 analyze 不假装完成
+const noAgent = run(['analyze', '--project', join(FX, 'i2c-conflict.net'), '--no-ai', '--out', join(out, 'noai')]);
+check('analyze --no-ai 退出 2', noAgent.status === 2, `status=${noAgent.status}`);
+check('analyze --no-ai 报告写 Agent 未完成', existsSync(join(out, 'noai', 'REPORT.md')) && /Agent 未完成/.test(readFileSync(join(out, 'noai', 'REPORT.md'), 'utf8')));
 
-const noAgent = run(['analyze', '--project', join(ROOT, 'samples/real-01/eprj3'), '--no-ai', '--out', join(out, 'noai')]);
-check('analyze --no-ai 不假装跑过 Agent', noAgent.status === 2 && /Agent 未完成/.test(noAgent.stdout));
-check('analyze --no-ai 仍写出基线报告', existsSync(join(out, 'noai', 'REPORT.md')) && /Agent 未完成/.test(readFileSync(join(out, 'noai', 'REPORT.md'), 'utf8')));
-
-// 用本地假模型跑完整 Agent 循环：工具调用 → 证据校验 → 报告。
-// 不联网、不花钱，CI 里也能证明「模型真的在调工具」。
+// 7) 假模型跑通完整 Agent 循环：工具调用 → 证据校验 → 合并 → 报告
+const evidenceFile = join(FX, 'i2c-conflict.net');
 const replies = [
   JSON.stringify({ tool: 'overview', args: {} }),
-  JSON.stringify({ tool: 'run_check', args: { checks: ['CH-11'] } }),
+  JSON.stringify({ tool: 'run_check', args: { checks: ['CH-08'] } }),
   JSON.stringify({
     final: {
-      summary: '冒烟测试：CN2 悬空，先补连线。',
+      summary: '冒烟测试：SDA 上两颗器件地址冲突。',
       findings: [
-        { severity: 'error', checkId: 'CH-11', subject: 'CN2 没有连接', reason: '工具显示 CN2 引脚为空', evidence: [{ file: 'sch/programmer v1/P1.esch2', line: 129 }], suggestion: '补线', confidence: 'high' },
-        { severity: 'error', subject: '编造结论', reason: '不存在', evidence: [{ file: 'sch/programmer v1/P1.esch2', line: 99999 }] },
+        { severity: 'error', checkId: 'CH-08', subject: 'SDA 地址冲突', reason: '工具显示两颗固定地址器件相同', evidence: [{ file: evidenceFile, line: 121 }], suggestion: '改地址或换总线', confidence: 'high' },
+        { severity: 'error', subject: '编造结论', reason: '这行不存在', evidence: [{ file: evidenceFile, line: 99999 }] },
       ],
       unknowns: [],
-      next_steps: ['1. 补 CN2 连线'],
+      next_steps: ['1. 改地址'],
     },
   }),
 ];
@@ -105,8 +102,9 @@ const fake = createServer((req, res) => {
   });
 });
 const port = await new Promise((r) => fake.listen(0, '127.0.0.1', () => r(fake.address().port)));
-const agent = await runAsync(['analyze', '--project', join(ROOT, 'samples/real-01/eprj3'), '--steps', '4', '--out', join(out, 'agent')], {
+const agent = await runAsync(['analyze', '--project', FX, '--steps', '4', '--out', join(out, 'agent')], {
   ...process.env,
+  BOARDWRENCH_HOME: join(out, 'home'),
   BOARDWRENCH_AI_BASE_URL: `http://127.0.0.1:${port}/v1`,
   BOARDWRENCH_AI_API_KEY: 'test',
   BOARDWRENCH_AI_MODEL: 'fake-model',

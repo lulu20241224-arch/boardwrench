@@ -71,8 +71,8 @@ export async function runDoctor(version = '0.0.0') {
   lines.push(`检查        ${done.length}/${catalog.length} 条已实现（${done.map((c) => c.id).join(' ')}）`);
   if (missing.length) lines.push(`未实现      ${missing.map((c) => `${c.id}(todo)`).join(' ')}`);
 
-  const sample = join(ROOT, 'samples', 'real-01', 'netlist', 'page_programmer-v1.net');
-  lines.push(`样例工程    ${existsSync(sample) ? '✔ samples/real-01 可用' : '— 未找到 samples/real-01（发布包可能没带样例）'}`);
+  const sample = join(ROOT, 'samples', 'fixtures', 'spi-cs-shared.net');
+  lines.push(`样例网表    ${existsSync(sample) ? '✔ samples/fixtures 可用' : '— 未找到 samples/fixtures（发布包可能没带样例）'}`);
   lines.push('');
   lines.push('下一步');
   lines.push('  1) node bin/boardwrench.mjs analyze --project <工程目录>   # Agent（需要模型）');

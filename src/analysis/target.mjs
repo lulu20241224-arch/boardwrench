@@ -48,7 +48,7 @@ export function findBomFiles(dir) {
   };
   walk(dir, 0);
 
-  // 很多人在工程文件夹旁边放一个 bom/ 目录（例如 real-01/eprj3 与 real-01/bom）。
+  // 很多人把 BOM 放在工程文件夹旁边（例如 project/eprj3 与 project/bom）。
   // 只在工程目录自己没找到时才看一上级，避免把无关工程的 BOM 拉进来。
   if (out.size === 0) {
     const parent = dirname(dir);

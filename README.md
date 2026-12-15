@@ -111,7 +111,7 @@ node bin/boardwrench.mjs check --project <工程目录或文件>
 node bin/boardwrench.mjs doctor
 
 # 网表模式
-node bin/boardwrench.mjs check samples/real-01/netlist/page_programmer-v1.net
+node bin/boardwrench.mjs check samples/fixtures/i2c-conflict.net
 ```
 
 退出码：`0` 通过 / `1` 发现问题 / `2` 数据不足或 Agent 未完成 / `3` 环境错误。

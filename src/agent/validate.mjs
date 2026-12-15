@@ -88,15 +88,18 @@ export function validateFinal(final, { env, implementedIds }) {
  */
 export function mergeFindings(baseline, agentFindings) {
   const out = baseline.map((f) => ({ ...f, origin: f.origin ?? 'tool' }));
+  // 证据路径统一成 /：工具给的可能是反斜杠绝对路径，模型引用时可能是正斜杠，
+  // 不统一会导致同一条证据被当成两条（该复核的变成新结论）。
+  const evKey = (e) => `${String(e?.file ?? '').replace(/\\/g, '/')}:${e?.line}`;
   const byEvidence = new Map();
   for (const f of out) {
-    for (const e of f.evidence ?? []) byEvidence.set(`${e.file}:${e.line}`, f);
+    for (const e of f.evidence ?? []) byEvidence.set(evKey(e), f);
   }
   const rank = { info: 0, warn: 1, error: 2 };
   for (const a of agentFindings) {
     // 只有「同一条检查 + 同一处证据」才算复核。
     // 不同 checkId（例如 AGENT 的版本歧义）即使引用同一行，也是一个新观点，不能吞掉。
-    const candidates = (a.evidence ?? []).map((e) => byEvidence.get(`${e.file}:${e.line}`)).filter(Boolean);
+    const candidates = (a.evidence ?? []).map((e) => byEvidence.get(evKey(e))).filter(Boolean);
     const hit = candidates.find((f) => f.checkId === a.checkId);
     if (hit) {
       hit.agentConfirmed = true;

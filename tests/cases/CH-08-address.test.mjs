@@ -63,6 +63,3 @@ test('SPI 片选挂 3 个器件 → warn', () => {
   assert.match(findings[0].subject, /NSS/);
 });
 
-test('真实工程没有 I2C/SPI 片选 → 0 条', () => {
-  assert.deepEqual(analyze('samples/real-01/netlist/page_programmer-v1.net').findings, []);
-});

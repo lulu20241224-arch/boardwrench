@@ -149,7 +149,7 @@ test('Web：保存模型设置 → 生效 → 测试连接 → 清除 Key', asyn
     assert.ok(modelCall);
 
     // 追问应该使用刚刚保存的 qwen-plus
-    const chat = await post('/api/chat', { id: join(root, 'real-01', 'eprj3'), question: '先修哪个？' });
+    const chat = await post('/api/chat', { id: join(root, 'fixtures'), question: '先修哪个？' });
     assert.equal(chat.status, 200);
     await chat.text();
     const chatCall = calls.filter((c) => c.body?.messages).pop();

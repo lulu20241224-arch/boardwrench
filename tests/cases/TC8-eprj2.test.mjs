@@ -28,7 +28,6 @@ const emptyShell = join(edaDir, 'LED灯.eprj2');
 test('detectKind 认得出三种目录', (t) => {
   if (needFixtures(t)) return;
   assert.equal(detectKind(edaDir).kind, 'eprj2');
-  assert.equal(detectKind(join(here, '..', '..', 'samples', 'real-01', 'eprj3')).kind, 'eprj3');
   assert.equal(detectKind(join(here, '..', '..', 'samples', 'fixtures')).kind, 'netlist');
   assert.equal(detectKind(join(here, '..', '..', 'samples', '_platform')).kind, 'none');
 });

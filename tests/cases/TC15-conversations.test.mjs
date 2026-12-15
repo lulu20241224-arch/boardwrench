@@ -11,7 +11,7 @@ import { startServer } from '../../src/web/server.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..', 'samples');
-const projectId = join(root, 'real-01', 'eprj3');
+const projectId = join(root, 'fixtures');
 
 const post = (base, path, body) =>
   fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -40,11 +40,11 @@ test('分析记录：保存 → 列表 → 恢复 → 追问落库 → 删除 �
     assert.equal(list.conversations.length, 1);
     const meta = list.conversations[0];
     assert.equal(meta.id, done.data.conversationId);
-    assert.equal(meta.project, 'real-01');
+    assert.equal(meta.project, 'fixtures');
     assert.equal(meta.mode, 'baseline');
     assert.ok(meta.pages >= 2);
     assert.ok(meta.findings >= 3);
-    assert.match(meta.summary, /CN2|问题/);
+    assert.match(meta.summary, /SDA|问题/);
     assert.ok(existsSync(join(home, 'conversations.json')));
     assert.ok(existsSync(join(home, 'conversations', `${meta.id}.json`)));
 

@@ -72,8 +72,8 @@ Agent 不是把整个工程丢给模型。模型只能通过 6 个只读工具�
 
 ## 四、样例数据
 
-- `samples/real-01/` 来自一位用户提供的私有工程，**许可证未确认**。它只用于测试 `.eprj3` 直读、逐引脚对账与证据链；公开前必须取得作者许可或替换为合成工程。
-- `samples/EDA测试工程.zip`（8 个别人的 `.eprj2`，20MB）**已从工作区与索引移除**，并加入 `.gitignore`：
+- 仓库里只保留合成/手写样例（`samples/fixtures`、`min-01`、`min-02`）。早期用户提供的私有工程与私有 `.eprj2`/压缩包已从工作区与 git 历史中移除。
+- 如果以后在本机收到别人的工程，不要直接提交；`.gitignore` 已排除常见原始工程格式：
 
   ```gitignore
   samples/**/*.zip
@@ -99,8 +99,7 @@ git push --force --all && git push --force --tags
 脚本会删除历史里的 `samples/**/*.zip|rar|7z`、`samples/_private/`、`samples/*.epro2`、`samples/*.eprj2`。
 备份 bundle 放在仓库上一级，撤销方法写在脚本输出里。
 
-如果 `real-01` 未拿到许可，把路径换成 `samples/real-01/eprj3` 与 `samples/real-01/bom` 再跑一次，
-并把 `TC5` / `TC10` 的 fixture 换成合成工程。
+仓库当前不需要再清理私有样例；如果以后误提交了别人的工程，按上面的 `git filter-repo` / BFG 步骤重写历史并强推。
 
 ## 五、输入健壮性
 

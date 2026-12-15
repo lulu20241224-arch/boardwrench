@@ -1,5 +1,5 @@
 // Protel2 网表解析。
-// 格式来自实测（samples/real-01）：器件块 [ key/value… * ]，网络块 ( 网络名 引脚行… )
+// 格式来自实测：器件块 [ key/value… * ]，网络块 ( 网络名 引脚行… )
 // 每条记录都带行号，报告里的证据靠它点回原处。
 
 const COMPONENT_END = new Set(['*', ']']);

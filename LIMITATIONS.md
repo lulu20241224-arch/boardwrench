@@ -91,11 +91,9 @@
 
 ## 五、样例与许可
 
-- `samples/real-01/eprj3/` 与 `samples/real-01/bom/` 来自一位用户提供的私有工程（ESP32 + CH340C 烧录器）。
-  **许可证未确认。** 它在仓库里的用途是：锁定 `.eprj3` 直读与客户端网表的逐引脚对账（TC5）与证据链（TC10）。
-  公开发布前必须向作者确认，或替换为等价的合成工程。原 `.epro2` 与另外 8 个私有 `.eprj2` 不进仓库。
-- `samples/min-01` / `min-02` 是手写/官方校验通过的最小工程，可自由使用。
-- 原始压缩包、`samples/_private/`、`.boardwrench/`、`out/` 都在 `.gitignore` 里。
+- 仓库里的样例全部是合成/手写内容：`samples/fixtures/`（网表夹具）、`samples/min-01` / `min-02`（最小 `.eprj3`）。
+- 早期用户提供的真实工程样例、私有 `.eprj2` 与压缩包**已从仓库及 git 历史中移除**，不再随项目分发。
+- 私有工程文件、`samples/_private/`、`.boardwrench/`、`out/` 都在 `.gitignore` 里。
 
 ## 六、性能与成本
 
